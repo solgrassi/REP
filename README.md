@@ -52,7 +52,7 @@ The PWA can be installed from a compatible browser when served from `localhost` 
 
 ## Deployment
 
-GitHub Pages deployment is configured through `.github/workflows/deploy.yml`. The workflow builds the app for the repository path (`/REP/`) and publishes it when changes reach the `main` branch. To activate it, enable GitHub Actions as the Pages source in the repository settings, then merge and push the deployment changes to `main`. GitHub Pages serves the public site over HTTPS without a server process running on a personal computer. GitHub Free Pages hosting requires a public repository; keep that in mind before changing repository visibility.
+The public app is available at [solgrassi.github.io/REP](https://solgrassi.github.io/REP/). GitHub Pages deployment is configured through `.github/workflows/deploy.yml`. The workflow builds the app for the repository path (`/REP/`) and publishes it when changes reach the `main` branch. GitHub Pages serves the public site over HTTPS without a server process running on a personal computer. GitHub Free Pages hosting requires a public repository.
 
 ## Data and privacy
 
