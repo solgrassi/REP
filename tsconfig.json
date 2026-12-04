@@ -1,0 +1,8 @@
+// Connects the application and build-tool TypeScript configurations.
+{
+  "files": [],
+  "references": [
+    { "path": "./tsconfig.app.json" },
+    { "path": "./tsconfig.node.json" }
+  ]
+}
