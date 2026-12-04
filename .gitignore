@@ -1,6 +1,7 @@
 # Excludes generated dependencies, build output, and local environment files.
 node_modules/
 dist/
+.vite/
 .env
 .env.*
 !.env.example
