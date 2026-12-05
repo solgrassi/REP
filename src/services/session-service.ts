@@ -1,0 +1,237 @@
+// Coordinates workout session recording from routine templates and in-memory set editing.
+import {
+  createMetadata,
+  type SessionExercise,
+  type SetEntry,
+  type WorkoutSession,
+} from '../domain/entities.ts'
+import { applyBulkWeightToSets, copyFirstSetToAll } from '../domain/routine-rules.ts'
+import { normalizeText, validateRepetitions, validateWeight } from '../security/input-validation.ts'
+import type { WorkoutRepository } from '../storage/workout-repository.ts'
+import type { RoutineView } from './routine-service.ts'
+
+// Represents an editable set row in memory during an active workout session.
+export interface WorkoutSetDraft {
+  localId: string
+  setNumber: number
+  weight: number | null
+  reps: number | null
+  rir: number | null
+  rpe: number | null
+  notes: string | null
+}
+
+// Represents an exercise in the active session along with its summarized historical reference and editable sets.
+export interface WorkoutExerciseDraft {
+  localId: string
+  exerciseId: string
+  exerciseName: string
+  sortOrder: number
+  targetSets: number | null
+  targetReps: number | null
+  targetWeight: number | null
+  lastSummary: string | null
+  sets: WorkoutSetDraft[]
+}
+
+// Represents the complete in-memory draft for today's workout session before persistence.
+export interface WorkoutSessionDraft {
+  routineId: string | null
+  routineName: string
+  startedAt: string
+  notes: string
+  exercises: WorkoutExerciseDraft[]
+}
+
+// Builds today's workout draft from a routine by fetching the latest reference per exercise via index.
+export async function createSessionDraftFromRoutine(
+  repository: WorkoutRepository,
+  routine: RoutineView,
+  now = new Date(),
+): Promise<WorkoutSessionDraft> {
+  const uniqueExerciseIds = Array.from(new Set(routine.exercises.map((item) => item.exerciseId)))
+  const historyEntries = await Promise.all(
+    uniqueExerciseIds.map(async (exerciseId) => {
+      const sets = await repository.getByIndex('sets', 'exerciseId', exerciseId)
+      return [exerciseId, formatLatestSetSummary(sets)] as const
+    }),
+  )
+  const latestByExercise = new Map(historyEntries)
+
+  const exercises: WorkoutExerciseDraft[] = routine.exercises.map((item, index) => {
+    const initialCount = Math.max(1, item.targetSets ?? 1)
+    const sets: WorkoutSetDraft[] = Array.from({ length: initialCount }, (_, setIndex) => ({
+      localId: crypto.randomUUID(),
+      setNumber: setIndex + 1,
+      weight: item.targetWeight ?? null,
+      reps: item.targetReps ?? null,
+      rir: null,
+      rpe: null,
+      notes: null,
+    }))
+
+    return {
+      localId: crypto.randomUUID(),
+      exerciseId: item.exerciseId,
+      exerciseName: item.exercise.name,
+      sortOrder: index,
+      targetSets: item.targetSets,
+      targetReps: item.targetReps,
+      targetWeight: item.targetWeight,
+      lastSummary: latestByExercise.get(item.exerciseId) ?? null,
+      sets,
+    }
+  })
+
+  return {
+    routineId: routine.id,
+    routineName: routine.name,
+    startedAt: now.toISOString(),
+    notes: '',
+    exercises,
+  }
+}
+
+// Appends a new set to an exercise draft, prefilling values from the previous set when available.
+export function addSetToExerciseDraft(exercise: WorkoutExerciseDraft): WorkoutExerciseDraft {
+  const last = exercise.sets[exercise.sets.length - 1]
+  const nextSet: WorkoutSetDraft = {
+    localId: crypto.randomUUID(),
+    setNumber: exercise.sets.length + 1,
+    weight: last ? last.weight : exercise.targetWeight,
+    reps: last ? last.reps : exercise.targetReps,
+    rir: null,
+    rpe: null,
+    notes: null,
+  }
+
+  return {
+    ...exercise,
+    sets: [...exercise.sets, nextSet],
+  }
+}
+
+// Removes a specific set from an exercise draft and renumbers remaining sets sequentially.
+export function removeSetFromExerciseDraft(
+  exercise: WorkoutExerciseDraft,
+  localId: string,
+): WorkoutExerciseDraft {
+  const remaining = exercise.sets
+    .filter((set) => set.localId !== localId)
+    .map((set, index) => ({ ...set, setNumber: index + 1 }))
+
+  return {
+    ...exercise,
+    sets: remaining,
+  }
+}
+
+// Applies a validated weight to all sets of an exercise without altering individual repetition counts.
+export function applyExerciseBulkWeight(
+  exercise: WorkoutExerciseDraft,
+  weight: number,
+): WorkoutExerciseDraft {
+  return {
+    ...exercise,
+    sets: applyBulkWeightToSets(exercise.sets, weight),
+  }
+}
+
+// Copies weight and repetitions from the first set to all remaining sets of an exercise.
+export function copyExerciseFirstSetToAll(exercise: WorkoutExerciseDraft): WorkoutExerciseDraft {
+  return {
+    ...exercise,
+    sets: copyFirstSetToAll(exercise.sets),
+  }
+}
+
+// Validates entered sets and persists session, sessionExercises, and sets in a single atomic transaction.
+export async function saveWorkoutSession(
+  repository: WorkoutRepository,
+  draft: WorkoutSessionDraft,
+  completedAt = new Date(),
+): Promise<WorkoutSession> {
+  const completedIso = completedAt.toISOString()
+  const startedAt = Number.isFinite(Date.parse(draft.startedAt)) ? draft.startedAt : completedIso
+  const sessionMetadata = createMetadata(completedAt)
+
+  const session: WorkoutSession = {
+    ...sessionMetadata,
+    routineId: draft.routineId,
+    startedAt,
+    completedAt: completedIso,
+    notes: normalizeText(draft.notes, 500) || null,
+    syncStatus: 'pending',
+  }
+
+  const sessionExercises: SessionExercise[] = []
+  const sets: SetEntry[] = []
+
+  const activeExercises = draft.exercises.filter((exercise) => exercise.sets.length > 0)
+  if (activeExercises.length === 0) {
+    throw new Error('Cargá al menos una serie en algún ejercicio antes de guardar.')
+  }
+
+  activeExercises.forEach((exerciseDraft, exerciseIndex) => {
+    const sessionExerciseId = crypto.randomUUID()
+    sessionExercises.push({
+      id: sessionExerciseId,
+      createdAt: completedIso,
+      updatedAt: completedIso,
+      deletedAt: null,
+      syncStatus: 'pending',
+      sessionId: session.id,
+      exerciseId: exerciseDraft.exerciseId,
+      startedAt,
+      sortOrder: exerciseIndex,
+      notes: null,
+    })
+
+    exerciseDraft.sets.forEach((setDraft, setIndex) => {
+      if (setDraft.weight === null || setDraft.reps === null) {
+        throw new Error(
+          `Completá peso y repeticiones en la serie ${setIndex + 1} de ${exerciseDraft.exerciseName}.`,
+        )
+      }
+
+      const weight = validateWeight(setDraft.weight)
+      const reps = validateRepetitions(setDraft.reps)
+
+      sets.push({
+        id: crypto.randomUUID(),
+        createdAt: completedIso,
+        updatedAt: completedIso,
+        deletedAt: null,
+        syncStatus: 'pending',
+        sessionExerciseId,
+        exerciseId: exerciseDraft.exerciseId,
+        startedAt,
+        setNumber: setIndex + 1,
+        weight,
+        reps,
+        rir: setDraft.rir,
+        rpe: setDraft.rpe,
+        notes: setDraft.notes ? normalizeText(setDraft.notes, 200) || null : null,
+      })
+    })
+  })
+
+  await repository.saveWorkoutBundle(session, sessionExercises, sets)
+  return session
+}
+
+// Summarizes the most recent logged set for an exercise without scanning full workout sessions.
+function formatLatestSetSummary(sets: readonly SetEntry[]): string | null {
+  if (sets.length === 0) return null
+  let latest = sets[0]
+  for (let index = 1; index < sets.length; index++) {
+    const candidate = sets[index]
+    if (
+      candidate.startedAt > latest.startedAt ||
+      (candidate.startedAt === latest.startedAt && candidate.setNumber > latest.setNumber)
+    ) {
+      latest = candidate
+    }
+  }
+  return `${latest.weight} kg × ${latest.reps}`
+}
