@@ -1,56 +1,328 @@
 <script setup lang="ts">
-// Provides the initial mobile-first landing screen for the REP application.
-import { useTheme } from './composables/useTheme'
+// Coordinates view navigation, lazy indexed data loading, and active workout workflow state.
+import { computed, onMounted, ref } from 'vue'
+import AppNavigation, { type AppPage } from './components/AppNavigation.vue'
+import { useTheme } from './composables/useTheme.ts'
+import {
+  deleteRoutine,
+  deleteRoutineGroup,
+  loadRoutineCatalog,
+  reorderRoutine,
+  reorderRoutineGroup,
+  saveImportedRoutines,
+  saveRoutine,
+  saveRoutineGroup,
+  type ImportRoutinesTarget,
+  type RoutineCatalog,
+  type RoutineDraft,
+  type RoutineGroupDraft,
+  type RoutineGroupView,
+  type RoutineView,
+} from './services/routine-service.ts'
+import {
+  createSessionDraftFromRoutine,
+  saveWorkoutSession,
+  type WorkoutSessionDraft,
+} from './services/session-service.ts'
+import {
+  loadExerciseAnalyticsCache,
+  loadScopedRoutineAnalytics,
+  loadStatisticsContext,
+  type ExerciseAnalyticsCache,
+  type ScopedRoutineAnalytics,
+  type StatisticsContext,
+} from './services/statistics-service.ts'
+import type { WorkoutRepository } from './storage/workout-repository.ts'
+import HomeView from './views/HomeView.vue'
+import RoutinesView from './views/RoutinesView.vue'
+import StatisticsView from './views/StatisticsView.vue'
+import TodayWorkoutView from './views/TodayWorkoutView.vue'
 
-const sections = ['Entrenamiento', 'Rutinas', 'Progreso']
+// Receives the abstract repository contract injected from the application root.
+const props = defineProps<{ repository: WorkoutRepository | null }>()
+
+const activePage = ref<AppPage>('inicio')
+const catalog = ref<RoutineCatalog>({ groups: [], standaloneRoutines: [] })
+const catalogLoaded = ref(false)
+
+const statsContext = ref<StatisticsContext | null>(null)
+const scopedAnalytics = ref<ScopedRoutineAnalytics | null>(null)
+const exerciseCache = ref<ExerciseAnalyticsCache | null>(null)
+const selectedScopeKey = ref('')
+const selectedExerciseId = ref('')
+const loadingScope = ref(false)
+const loadingExercise = ref(false)
+
+const activeWorkoutDraft = ref<WorkoutSessionDraft | null>(null)
+const savedSessionMessage = ref('')
+const errorMessage = ref('')
+const busy = ref(false)
+
 const { theme, toggleTheme } = useTheme()
+
+const totalRoutineCount = computed(
+  () =>
+    catalog.value.standaloneRoutines.length +
+    catalog.value.groups.reduce((sum, group) => sum + group.routines.length, 0),
+)
+
+// Loads the ordered group and routine catalog from the repository.
+async function refreshCatalog(): Promise<void> {
+  if (!props.repository) return
+  catalog.value = await loadRoutineCatalog(props.repository)
+  catalogLoaded.value = true
+}
+
+// Loads consistency context and initial indexed analytics when opening Statistics.
+async function refreshStatistics(): Promise<void> {
+  if (!props.repository) return
+  const context = await loadStatisticsContext(props.repository)
+  statsContext.value = context
+
+  const nextScopeKey =
+    context.scopeOptions.find((item) => item.key === selectedScopeKey.value)?.key ??
+    context.scopeOptions[0]?.key ??
+    ''
+  selectedScopeKey.value = nextScopeKey
+
+  const nextExerciseId =
+    context.exerciseOptions.find((item) => item.id === selectedExerciseId.value)?.id ??
+    context.exerciseOptions[0]?.id ??
+    ''
+  selectedExerciseId.value = nextExerciseId
+
+  await Promise.all([
+    nextScopeKey ? handleSelectScope(nextScopeKey) : Promise.resolve(),
+    nextExerciseId ? handleSelectExercise(nextExerciseId) : Promise.resolve(),
+  ])
+}
+
+// Queries only sessions and sets belonging to the selected routine or group scope.
+async function handleSelectScope(scopeKey: string): Promise<void> {
+  selectedScopeKey.value = scopeKey
+  if (!props.repository || !statsContext.value) return
+  const scope = statsContext.value.scopeOptions.find((option) => option.key === scopeKey)
+  if (!scope) {
+    scopedAnalytics.value = null
+    return
+  }
+
+  loadingScope.value = true
+  try {
+    scopedAnalytics.value = await loadScopedRoutineAnalytics(props.repository, statsContext.value, scope)
+  } catch {
+    errorMessage.value = 'No se pudo calcular la progresión de la rutina seleccionada.'
+  } finally {
+    loadingScope.value = false
+  }
+}
+
+// Queries historical sets for a single exercise through the exerciseId index.
+async function handleSelectExercise(exerciseId: string): Promise<void> {
+  selectedExerciseId.value = exerciseId
+  if (!props.repository || !statsContext.value || !exerciseId) {
+    exerciseCache.value = null
+    return
+  }
+
+  loadingExercise.value = true
+  try {
+    exerciseCache.value = await loadExerciseAnalyticsCache(props.repository, statsContext.value, exerciseId)
+  } catch {
+    errorMessage.value = 'No se pudo cargar el historial del ejercicio seleccionado.'
+  } finally {
+    loadingExercise.value = false
+  }
+}
+
+// Switches the active view while lazily loading only the data required by the target screen.
+async function navigateTo(page: AppPage): Promise<void> {
+  activePage.value = page
+  errorMessage.value = ''
+  if (page !== 'hoy') savedSessionMessage.value = ''
+
+  if ((page === 'rutinas' || page === 'hoy') && !catalogLoaded.value) {
+    try {
+      await refreshCatalog()
+    } catch {
+      errorMessage.value = 'No se pudieron cargar las rutinas locales.'
+    }
+  } else if (page === 'estadisticas') {
+    try {
+      await refreshStatistics()
+    } catch {
+      errorMessage.value = 'No se pudieron cargar las estadísticas locales.'
+    }
+  }
+}
+
+async function runMutation(action: () => Promise<void>, fallbackMessage: string): Promise<void> {
+  if (!props.repository || busy.value) return
+  busy.value = true
+  errorMessage.value = ''
+  try {
+    await action()
+  } catch (error) {
+    errorMessage.value = error instanceof Error ? error.message : fallbackMessage
+  } finally {
+    busy.value = false
+  }
+}
+
+async function handleSaveRoutine(draft: RoutineDraft): Promise<void> {
+  await runMutation(async () => {
+    await saveRoutine(props.repository!, draft)
+    await refreshCatalog()
+  }, 'No se pudo guardar la rutina.')
+}
+
+async function handleDeleteRoutine(routine: RoutineView): Promise<void> {
+  await runMutation(async () => {
+    await deleteRoutine(props.repository!, routine.id)
+    await refreshCatalog()
+  }, 'No se pudo eliminar la rutina.')
+}
+
+async function handleReorderRoutine(routineId: string, direction: -1 | 1): Promise<void> {
+  await runMutation(async () => {
+    const changed = await reorderRoutine(props.repository!, routineId, direction)
+    if (changed) await refreshCatalog()
+  }, 'No se pudo reordenar la rutina.')
+}
+
+async function handleSaveGroup(draft: RoutineGroupDraft): Promise<void> {
+  await runMutation(async () => {
+    await saveRoutineGroup(props.repository!, draft)
+    await refreshCatalog()
+  }, 'No se pudo guardar el grupo.')
+}
+
+async function handleDeleteGroup(group: RoutineGroupView): Promise<void> {
+  await runMutation(async () => {
+    await deleteRoutineGroup(props.repository!, group.id)
+    await refreshCatalog()
+  }, 'No se pudo eliminar el grupo.')
+}
+
+async function handleReorderGroup(groupId: string, direction: -1 | 1): Promise<void> {
+  await runMutation(async () => {
+    const changed = await reorderRoutineGroup(props.repository!, groupId, direction)
+    if (changed) await refreshCatalog()
+  }, 'No se pudo reordenar el grupo.')
+}
+
+async function handleImportRoutines(
+  drafts: Array<Omit<RoutineDraft, 'groupId'>>,
+  target: ImportRoutinesTarget,
+): Promise<void> {
+  await runMutation(async () => {
+    await saveImportedRoutines(props.repository!, drafts, target)
+    await refreshCatalog()
+  }, 'No se pudieron importar las rutinas.')
+}
+
+async function handleStartWorkout(routine: RoutineView): Promise<void> {
+  await runMutation(async () => {
+    savedSessionMessage.value = ''
+    activeWorkoutDraft.value = await createSessionDraftFromRoutine(props.repository!, routine)
+    activePage.value = 'hoy'
+  }, 'No se pudo preparar la sesión de entrenamiento.')
+}
+
+async function handleSaveSession(): Promise<void> {
+  if (!activeWorkoutDraft.value) return
+  await runMutation(async () => {
+    await saveWorkoutSession(props.repository!, activeWorkoutDraft.value!)
+    const routineName = activeWorkoutDraft.value!.routineName
+    activeWorkoutDraft.value = null
+    savedSessionMessage.value = `Entrenamiento "${routineName}" guardado en el dispositivo.`
+  }, 'No se pudo guardar la sesión de entrenamiento.')
+}
+
+function handleDiscardSession(): void {
+  activeWorkoutDraft.value = null
+  errorMessage.value = ''
+}
+
+onMounted(async () => {
+  try {
+    if (!props.repository) throw new Error('Repository unavailable.')
+    await refreshCatalog()
+  } catch {
+    errorMessage.value = 'No se pudo abrir el almacenamiento local de este dispositivo.'
+  }
+})
 </script>
 
 <template>
-  <main class="shell">
+  <!-- Responsive main application shell with header, tactile navigation, and decoupled views. -->
+  <main class="shell routine-shell">
     <header class="topbar">
-      <a class="brand" href="#inicio" aria-label="REP, inicio">REP<span>.</span></a>
+      <a class="brand" href="#inicio" aria-label="REP, inicio" @click.prevent="navigateTo('inicio')">REP<span>.</span></a>
       <button
         class="icon-button"
         type="button"
         :aria-label="theme === 'dark' ? 'Cambiar a tema claro' : 'Cambiar a tema oscuro'"
-        :aria-pressed="theme === 'light'"
-        :title="theme === 'dark' ? 'Cambiar a tema claro' : 'Cambiar a tema oscuro'"
         @click="toggleTheme"
       >
         <span aria-hidden="true">{{ theme === 'dark' ? '☼' : '☾' }}</span>
       </button>
     </header>
 
-    <section id="inicio" class="welcome">
-      <p class="eyebrow">TU ESPACIO DE ENTRENAMIENTO</p>
-      <h1>Un rep más.<br /><span>Un paso adelante.</span></h1>
-      <p class="intro">Tu progreso, siempre con vos.</p>
-    </section>
+    <AppNavigation
+      :active-page="activePage"
+      :has-active-workout="activeWorkoutDraft !== null"
+      @navigate="navigateTo"
+    />
 
-    <section class="start-card" aria-labelledby="start-title">
-      <div>
-        <p class="eyebrow">¿LISTO PARA HOY?</p>
-        <h2 id="start-title">Empezá una sesión</h2>
-        <p>Registrá tus ejercicios y seguí tu progreso.</p>
-      </div>
-      <button class="primary-button" type="button">Comenzar <span aria-hidden="true">↗</span></button>
-    </section>
+    <p v-if="errorMessage" class="feedback" role="alert">{{ errorMessage }}</p>
 
-    <section class="section-heading">
-      <div>
-        <p class="eyebrow">TODO EN UN SOLO LUGAR</p>
-        <h2>Tu entrenamiento</h2>
-      </div>
-    </section>
+    <HomeView
+      v-if="activePage === 'inicio'"
+      :active-draft="activeWorkoutDraft"
+      :routine-count="totalRoutineCount"
+      @navigate="navigateTo"
+    />
 
-    <nav class="feature-list" aria-label="Secciones principales">
-      <a v-for="(section, index) in sections" :key="section" class="feature-row" href="#">
-        <span class="feature-index">0{{ index + 1 }}</span>
-        <span>{{ section }}</span>
-        <span class="feature-arrow" aria-hidden="true">↗</span>
-      </a>
-    </nav>
+    <TodayWorkoutView
+      v-else-if="activePage === 'hoy'"
+      :catalog="catalog"
+      :draft="activeWorkoutDraft"
+      :busy="busy"
+      :saved-message="savedSessionMessage"
+      @start-from-routine="handleStartWorkout"
+      @update-draft="(updated) => (activeWorkoutDraft = updated)"
+      @save-session="handleSaveSession"
+      @discard-session="handleDiscardSession"
+      @go-to-routines="navigateTo('rutinas')"
+    />
+
+    <RoutinesView
+      v-else-if="activePage === 'rutinas'"
+      :catalog="catalog"
+      :busy="busy"
+      @save-routine="handleSaveRoutine"
+      @delete-routine="handleDeleteRoutine"
+      @reorder-routine="handleReorderRoutine"
+      @save-group="handleSaveGroup"
+      @delete-group="handleDeleteGroup"
+      @reorder-group="handleReorderGroup"
+      @import-routines="handleImportRoutines"
+      @start-workout="handleStartWorkout"
+    />
+
+    <StatisticsView
+      v-else-if="activePage === 'estadisticas'"
+      :context="statsContext"
+      :scoped-analytics="scopedAnalytics"
+      :exercise-cache="exerciseCache"
+      :selected-scope-key="selectedScopeKey"
+      :selected-exercise-id="selectedExerciseId"
+      :loading-scope="loadingScope"
+      :loading-exercise="loadingExercise"
+      @select-scope="handleSelectScope"
+      @select-exercise="handleSelectExercise"
+    />
 
     <p class="local-note"><span aria-hidden="true">●</span> Tus datos se guardan en este dispositivo</p>
   </main>
