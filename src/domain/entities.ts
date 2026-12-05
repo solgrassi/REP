@@ -1,6 +1,7 @@
-// Defines the persisted workout records and shared identity and sync metadata.
+// Defines persisted domain entities and shared identity, audit, and sync metadata.
 export type SyncStatus = 'local' | 'pending' | 'synced'
 
+// Defines audit, soft-delete, and synchronization fields shared across all records.
 export interface EntityMetadata {
   id: string
   createdAt: string
@@ -9,12 +10,22 @@ export interface EntityMetadata {
   syncStatus: SyncStatus
 }
 
-export interface Routine extends EntityMetadata {
+// Represents an ordered collection of routines grouped under a shared training category.
+export interface RoutineGroup extends EntityMetadata {
   name: string
   notes: string | null
-  sortOrder: number
+  orderNumber: number
 }
 
+// Represents a single-day training routine, either standalone or linked to a group via groupId.
+export interface Routine extends EntityMetadata {
+  groupId: string | null
+  name: string
+  notes: string | null
+  orderNumber: number
+}
+
+// Represents a normalized exercise reused across routine templates and workout sessions.
 export interface Exercise extends EntityMetadata {
   name: string
   muscleGroup: string | null
@@ -22,6 +33,7 @@ export interface Exercise extends EntityMetadata {
   notes: string | null
 }
 
+// Links an ordered exercise directly to a routine without intermediate sublevels.
 export interface RoutineExercise extends EntityMetadata {
   routineId: string
   exerciseId: string
@@ -32,6 +44,7 @@ export interface RoutineExercise extends EntityMetadata {
   restSeconds: number | null
 }
 
+// Records a training session executed on a given timestamp, optionally derived from a routine.
 export interface WorkoutSession extends EntityMetadata {
   routineId: string | null
   startedAt: string
@@ -39,6 +52,7 @@ export interface WorkoutSession extends EntityMetadata {
   notes: string | null
 }
 
+// Records an exercise performed inside a session while preserving sort order and indexed start time.
 export interface SessionExercise extends EntityMetadata {
   sessionId: string
   exerciseId: string
@@ -47,6 +61,7 @@ export interface SessionExercise extends EntityMetadata {
   notes: string | null
 }
 
+// Records an individual set with load, repetitions, and indexed references for progress queries.
 export interface SetEntry extends EntityMetadata {
   sessionExerciseId: string
   exerciseId: string
@@ -59,7 +74,9 @@ export interface SetEntry extends EntityMetadata {
   notes: string | null
 }
 
+// Maps each persistent store name to its entity type.
 export interface EntityMap {
+  routineGroups: RoutineGroup
   routines: Routine
   exercises: Exercise
   routineExercises: RoutineExercise
@@ -68,15 +85,18 @@ export interface EntityMap {
   sets: SetEntry
 }
 
+// Defines the union of valid store names in the local repository.
 export type StoreName = keyof EntityMap
 
+// Defines the versioned JSON backup structure covering the full repository.
 export interface BackupFile {
   format: 'rep-backup'
-  version: 1
+  version: 3
   exportedAt: string
   data: { [K in StoreName]: EntityMap[K][] }
 }
 
+// Generates initial entity metadata with a client-side UUID v4, ISO-8601 timestamps, and local sync status.
 export function createMetadata(now = new Date()): EntityMetadata {
   const timestamp = now.toISOString()
 
