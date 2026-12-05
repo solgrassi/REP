@@ -13,10 +13,14 @@ The current branch contains the initial application scaffold:
 - TypeScript domain models with UUIDs and audit and synchronization metadata.
 - Pure functions for training volume, estimated one-rep max, exercise progress, and personal records.
 - A `WorkoutRepository` contract and an IndexedDB implementation with versioned object stores and query indexes.
+- Routine templates supporting standalone single-day routines and ordered routine groups, with consecutive ordering, multi-block plain-text import, in-memory search, and soft deletion.
+- Today's workout session logging from any routine with per-set loads/reps, bulk set actions, and atomic persistence.
+- Scoped sports analytics covering weekly consistency, routine/group weekly volume, per-exercise progression, Epley/Brzycki 1RM estimates, and personal records.
 - Input validation helpers and versioned JSON backup parsing and import/export functions.
+- Automated unit test suite using Node's built-in test runner (`npm test`).
 - Vite PWA configuration for an installable shell and static asset caching.
 
-The workout screens and their interactions, routine/session use cases, backup controls in the UI, automated tests, and optional encrypted storage are not implemented yet. Persistent browser storage is available as an explicit repository request; the browser may decline that request.
+Backup controls in the UI and optional encrypted storage are not implemented yet. Persistent browser storage is available as an explicit repository request; the browser may decline that request.
 
 ## Technology
 
@@ -46,6 +50,7 @@ Run the TypeScript check separately with:
 
 ```sh
 npm run typecheck
+npm test
 ```
 
 The PWA can be installed from a compatible browser when served from `localhost` or a secure HTTPS origin. Its service worker precaches the application shell and configured static assets for offline loading after the first successful visit.
@@ -73,18 +78,18 @@ src/
   domain/       Entity types and pure training statistics
   security/     Input normalization and value validation
   storage/      Repository contract, IndexedDB, and JSON backups
-  services/     Reserved for application use cases
-  components/   Reserved for reusable interface components
-  views/        Reserved for application screens
+  services/     Application use cases for routines, sessions, and statistics
+  components/   Reusable interface components
+  views/        Application screens
 ```
 
-The main domain entities are routines, exercises, routine exercises, workout sessions, session exercises, and set entries. Each includes a UUID and `createdAt`, `updatedAt`, `deletedAt`, and `syncStatus` metadata. Set entries also store the exercise ID and session start time to support indexed history and progress queries.
+The main domain entities are routine groups, routines, exercises, routine exercises, workout sessions, session exercises, and set entries. Each includes a client-generated UUID and `createdAt`, `updatedAt`, `deletedAt`, and `syncStatus` metadata. Routines can belong to a group or remain standalone, with consecutive `orderNumber` values scoped per group or standalone list. Set entries also store the exercise ID and session start time to support indexed history and progress queries.
 
 The IndexedDB schema is versioned. Add future schema changes through an `onupgradeneeded` migration and increment `DATABASE_VERSION`; do not change an already released schema in place.
 
 ## Backups
 
-The backup module exports all workout stores to a JSON object with the format identifier `rep-backup` and version `1`. Import validates the structure, identifiers, timestamps, text lengths, and numeric ranges before writing data. Files larger than 20 MB are rejected. The current implementation provides programmatic functions; a user-facing download and file-selection flow remains to be added.
+The backup module exports all workout stores to a JSON object with the format identifier `rep-backup` and version `3`. It accepts version `1` and `2` backups by upgrading legacy routines and training days into standalone routines or routine groups. Import validates the structure, identifiers, timestamps, text lengths, numeric ranges, and relationships before writing data. Files larger than 20 MB are rejected. The current implementation provides programmatic functions; a user-facing download and file-selection flow remains to be added.
 
 ## License
 
