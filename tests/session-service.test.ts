@@ -19,7 +19,10 @@ describe('session-service', () => {
       groupId: null,
       name: 'Fuerza Base',
       orderNumber: 1,
-      exercises: [{ name: 'Sentadilla', targetSets: 2 }, { name: 'Press militar', targetSets: 1 }],
+      exercises: [
+        { name: 'Sentadilla', targetSets: 2, restSeconds: 120 },
+        { name: 'Press militar', targetSets: 1, restSeconds: 90 },
+      ],
     })
     const view = await getRoutineView(repo, routine.id)
     assert.ok(view)
@@ -27,6 +30,8 @@ describe('session-service', () => {
     const draft = await createSessionDraftFromRoutine(repo, view, new Date('2026-12-05T10:00:00.000Z'))
     assert.equal(draft.exercises.length, 2)
     assert.equal(draft.exercises[0].sets.length, 2)
+    assert.equal(draft.exercises[0].restSeconds, 120)
+    assert.equal(draft.exercises[1].restSeconds, 90)
 
     let squat = addSetToExerciseDraft(draft.exercises[0])
     assert.equal(squat.sets.length, 3)
@@ -53,12 +58,19 @@ describe('session-service', () => {
     assert.equal(press.sets.length, 1)
     assert.equal(press.sets[0].setNumber, 1)
 
-    draft.exercises[0] = squat
+    draft.exercises[0] = { ...squat, restSeconds: 150 }
     draft.exercises[1] = press
     draft.notes = 'Sesión sólida'
 
     const savedSession = await saveWorkoutSession(repo, draft, new Date('2026-12-05T11:00:00.000Z'))
     assert.equal(savedSession.routineId, routine.id)
+    assert.equal(savedSession.startedAt, '2026-12-05T10:00:00.000Z')
+    assert.equal(savedSession.completedAt, '2026-12-05T11:00:00.000Z')
+
+    const savedSessionExercises = await repo.getByIndex('sessionExercises', 'sessionId', savedSession.id)
+    const orderedSe = savedSessionExercises.sort((a, b) => a.sortOrder - b.sortOrder)
+    assert.equal(orderedSe[0].restSeconds, 150)
+    assert.equal(orderedSe[1].restSeconds, 90)
 
     const savedSets = await repo.getAll('sets')
     assert.equal(savedSets.length, 4)
@@ -79,5 +91,21 @@ describe('session-service', () => {
     const draft = await createSessionDraftFromRoutine(repo, view)
 
     await assert.rejects(() => saveWorkoutSession(repo, draft), /Completá peso y repeticiones/)
+  })
+
+  it('valida el rango permitido para el tiempo de descanso en segundos', async () => {
+    const repo = new InMemoryWorkoutRepository()
+    const routine = await saveRoutine(repo, {
+      groupId: null,
+      name: 'Descanso',
+      orderNumber: 1,
+      exercises: [{ name: 'Sentadilla', restSeconds: 90 }],
+    })
+    const view = (await getRoutineView(repo, routine.id))!
+    const draft = await createSessionDraftFromRoutine(repo, view)
+    draft.exercises[0].restSeconds = 4000
+    draft.exercises[0].sets[0] = { ...draft.exercises[0].sets[0], weight: 60, reps: 10 }
+
+    await assert.rejects(() => saveWorkoutSession(repo, draft), /tiempo de descanso/)
   })
 })

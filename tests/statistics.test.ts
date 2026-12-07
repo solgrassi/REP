@@ -9,6 +9,7 @@ import {
   calculateTrainingConsistency,
   calculateVolume,
   calculateWeeklyVolumes,
+  computeSessionDurationSeconds,
   estimateOneRepMax,
   findPersonalRecords,
 } from '../src/domain/statistics.ts'
@@ -59,11 +60,11 @@ describe('statistics', () => {
     assert.equal(report.personalRecords.bestEstimated1RM?.reps, 10)
   })
 
-  it('calcula progresión de una rutina, volumen semanal específico y consistencia', () => {
+  it('calcula progresión de una rutina, duración, volumen semanal específico y consistencia', () => {
     const sessions = [
-      { id: 's1', startedAt: '2026-11-23T10:00:00.000Z' },
-      { id: 's2', startedAt: '2026-11-30T10:00:00.000Z' },
-      { id: 's3', startedAt: '2026-12-03T10:00:00.000Z' },
+      { id: 's1', startedAt: '2026-11-23T10:00:00.000Z', completedAt: '2026-11-23T10:40:00.000Z' },
+      { id: 's2', startedAt: '2026-11-30T10:00:00.000Z', completedAt: '2026-11-30T10:50:00.000Z' },
+      { id: 's3', startedAt: '2026-12-03T10:00:00.000Z', completedAt: '2026-12-03T11:00:00.000Z' },
     ]
     const volumes = new Map([
       ['s1', 2000],
@@ -71,9 +72,13 @@ describe('statistics', () => {
       ['s3', 2400],
     ])
 
+    assert.equal(computeSessionDurationSeconds(sessions[0].startedAt, sessions[0].completedAt), 2400)
+    assert.equal(computeSessionDurationSeconds(sessions[0].startedAt, null), null)
+
     const routineProg = analyzeRoutineProgression(sessions, volumes)
     assert.equal(routineProg[1].deltaVolume, 200)
     assert.equal(routineProg[1].deltaPercent, 10)
+    assert.equal(routineProg[1].durationSeconds, 3000)
 
     const weekly = calculateWeeklyVolumes(sessions, volumes, 8)
     assert.equal(weekly.length, 2)
@@ -85,6 +90,9 @@ describe('statistics', () => {
     assert.equal(consistency.sessionsLast7Days, 2)
     assert.equal(consistency.currentWeeklyStreak, 2)
     assert.equal(consistency.daysSinceLastSession, 2)
+    assert.equal(consistency.averageSessionDurationSeconds, 3000)
+    assert.equal(consistency.totalTrainingSecondsLast7Days, 6600)
+    assert.equal(consistency.totalTrainingSecondsLast30Days, 9000)
   })
 
   it('mantiene utilidades base de volumen, progreso y récords', () => {
