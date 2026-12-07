@@ -79,6 +79,26 @@ function formatSignedDelta(value: number, suffix: string, decimals = 1): string 
   return `${sign}${formatNumber(value, decimals)} ${suffix}`
 }
 
+// Formats a duration in seconds into concise seconds, minutes, or hours+minutes.
+function formatDuration(seconds: number | null): string {
+  if (seconds === null) return '—'
+  if (seconds < 60) return `${seconds}s`
+  const totalMinutes = Math.round(seconds / 60)
+  if (totalMinutes < 60) return `${totalMinutes} min`
+  const hours = Math.floor(totalMinutes / 60)
+  const mins = totalMinutes % 60
+  return mins > 0 ? `${hours}h ${mins}m` : `${hours}h`
+}
+
+// Formats rest intervals cleanly as seconds or minutes+seconds.
+function formatRest(seconds: number | null): string {
+  if (seconds === null) return '—'
+  if (seconds < 60) return `${seconds}s`
+  const mins = Math.floor(seconds / 60)
+  const rem = seconds % 60
+  return rem > 0 ? `${mins}m ${rem}s` : `${mins}m`
+}
+
 function deltaToneClass(value: number | null): string {
   if (value === null || value === 0) return 'delta-neutral'
   return value > 0 ? 'delta-positive' : 'delta-negative'
@@ -142,6 +162,16 @@ const maxScopedWeeklyVolume = computed(() =>
             <strong>{{ context.consistency.sessionsLast30Days }}</strong>
             <small>sesiones</small>
           </div>
+          <div class="mini-stat">
+            <span class="eyebrow">DURACIÓN PROM.</span>
+            <strong>{{ formatDuration(context.consistency.averageSessionDurationSeconds) }}</strong>
+            <small>por sesión</small>
+          </div>
+          <div class="mini-stat">
+            <span class="eyebrow">TIEMPO (7 D / 30 D)</span>
+            <strong>{{ formatDuration(context.consistency.totalTrainingSecondsLast7Days) }}</strong>
+            <small>{{ formatDuration(context.consistency.totalTrainingSecondsLast30Days) }} en 30 d</small>
+          </div>
         </div>
 
         <div class="volume-chart compact-chart" role="img" aria-label="Sesiones por semana en las últimas 8 semanas">
@@ -182,6 +212,18 @@ const maxScopedWeeklyVolume = computed(() =>
         <template v-else-if="scopedAnalytics && scopedAnalytics.weeklyVolumes.length">
           <p class="hint">Volumen semanal específico de {{ scopedAnalytics.scope.label }} (sin mezclar rutinas externas).</p>
 
+          <div v-if="scopedAnalytics.averageDurationSeconds !== null || scopedAnalytics.averageRestSeconds !== null" class="scope-time-pills">
+            <span v-if="scopedAnalytics.averageDurationSeconds !== null" class="delta-pill delta-neutral">
+              Duración prom: {{ formatDuration(scopedAnalytics.averageDurationSeconds) }}
+            </span>
+            <span v-if="scopedAnalytics.minDurationSeconds !== null && scopedAnalytics.maxDurationSeconds !== null && scopedAnalytics.minDurationSeconds !== scopedAnalytics.maxDurationSeconds" class="delta-pill delta-neutral">
+              Rango: {{ formatDuration(scopedAnalytics.minDurationSeconds) }} – {{ formatDuration(scopedAnalytics.maxDurationSeconds) }}
+            </span>
+            <span v-if="scopedAnalytics.averageRestSeconds !== null" class="delta-pill delta-neutral">
+              Descanso prom: {{ formatRest(scopedAnalytics.averageRestSeconds) }}
+            </span>
+          </div>
+
           <div class="volume-chart" role="img" :aria-label="`Volumen semanal de ${scopedAnalytics.scope.label}`">
             <div
               v-for="week in scopedAnalytics.weeklyVolumes"
@@ -206,7 +248,9 @@ const maxScopedWeeklyVolume = computed(() =>
                     {{ item.exerciseName }}
                     <span v-if="item.isWeightPR" class="pr-badge">PR</span>
                   </strong>
-                  <span>Máx: {{ formatNumber(item.latestWeight, 1) }} kg × {{ item.latestReps }} · 1RM est: {{ formatNumber(item.latest1RM, 1) }} kg</span>
+                  <span>
+                    Máx: {{ formatNumber(item.latestWeight, 1) }} kg × {{ item.latestReps }} · 1RM est: {{ formatNumber(item.latest1RM, 1) }} kg<template v-if="item.restSeconds !== null"> · Desc: {{ formatRest(item.restSeconds) }}</template>
+                  </span>
                 </div>
                 <div class="delta-stack">
                   <span v-if="item.deltaWeight !== null" class="delta-pill" :class="deltaToneClass(item.deltaWeight)">
@@ -227,7 +271,9 @@ const maxScopedWeeklyVolume = computed(() =>
               <li v-for="session in reverseScopeSessions.slice(0, 6)" :key="session.sessionId" class="recent-session-row">
                 <div>
                   <strong>{{ session.date }} · {{ session.routineName }}</strong>
-                  <span>Volumen: {{ formatNumber(session.volume) }} kg×reps</span>
+                  <span>
+                    Volumen: {{ formatNumber(session.volume) }} kg×reps<template v-if="session.durationSeconds !== null"> · Duración: {{ formatDuration(session.durationSeconds) }}</template>
+                  </span>
                 </div>
                 <span
                   v-if="session.deltaVolume !== null"
@@ -332,7 +378,7 @@ const maxScopedWeeklyVolume = computed(() =>
                     {{ entry.date }} · {{ formatNumber(entry.maxWeight, 1) }} kg × {{ entry.repsAtMaxWeight }}
                   </strong>
                   <span>
-                    {{ entry.routineName }} · {{ entry.setCount }} series · {{ entry.totalReps }} reps totales · 1RM: {{ formatNumber(entry.estimated1RM, 1) }} kg
+                    {{ entry.routineName }} · {{ entry.setCount }} series · {{ entry.totalReps }} reps totales · 1RM: {{ formatNumber(entry.estimated1RM, 1) }} kg<template v-if="entry.restSeconds !== null"> · Desc: {{ formatRest(entry.restSeconds) }}</template>
                   </span>
                 </div>
                 <div class="badge-row">

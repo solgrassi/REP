@@ -319,7 +319,9 @@ function handleImport(drafts: Array<Omit<RoutineDraft, 'groupId'>>, target: Impo
             <details>
               <summary>Ver ejercicios ({{ routine.exercises.length }})</summary>
               <ol class="routine-exercises-list">
-                <li v-for="item in routine.exercises" :key="item.id">{{ item.exercise.name }}</li>
+                <li v-for="item in routine.exercises" :key="item.id">
+                  {{ item.exercise.name }}<span v-if="item.restSeconds" class="muted-inline"> · {{ item.restSeconds }}s desc.</span>
+                </li>
               </ol>
             </details>
           </article>

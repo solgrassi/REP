@@ -2,6 +2,7 @@
 // Today's workout logging view with explicit confirmation before discarding unsaved sets.
 import { computed, ref } from 'vue'
 import ConfirmDialog from '../components/ConfirmDialog.vue'
+import SessionElapsedTimer from '../components/SessionElapsedTimer.vue'
 import WorkoutExerciseCard from '../components/WorkoutExerciseCard.vue'
 import type { RoutineCatalog, RoutineView } from '../services/routine-service.ts'
 import type { WorkoutExerciseDraft, WorkoutSessionDraft } from '../services/session-service.ts'
@@ -87,6 +88,7 @@ function confirmDiscard(): void {
       <span>{{ draft.exercises.length }} {{ draft.exercises.length === 1 ? 'ejercicio' : 'ejercicios' }}</span>
       <span>{{ totalSetsCount }} {{ totalSetsCount === 1 ? 'serie' : 'series' }}</span>
       <strong>{{ Math.round(totalSessionVolume) }} kg×reps</strong>
+      <SessionElapsedTimer :started-at="draft.startedAt" />
     </div>
 
     <label class="field-label session-notes-field">

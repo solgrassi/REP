@@ -3,6 +3,7 @@
 import { computed, nextTick, ref, watch } from 'vue'
 import type { RoutineGroup } from '../domain/entities.ts'
 import { nextAvailableOrderNumber } from '../domain/routine-rules.ts'
+import { normalizeText, requireText, validateRestSeconds } from '../security/input-validation.ts'
 import type { RoutineCatalog, RoutineDraft, RoutineView } from '../services/routine-service.ts'
 
 interface EditableExerciseRow {
@@ -139,7 +140,17 @@ function removeExerciseRow(index: number): void {
   rows.value.splice(index, 1)
 }
 
-// Validates name, positive order number, and exercises before emitting the draft to the reordering service.
+function updateRowRestSeconds(index: number, rawValue: string): void {
+  const trimmed = rawValue.trim()
+  if (trimmed === '') {
+    rows.value[index].restSeconds = null
+    return
+  }
+  const parsed = Number(trimmed)
+  rows.value[index].restSeconds = Number.isFinite(parsed) ? Math.trunc(parsed) : null
+}
+
+// Validates name, positive order number, optional rest seconds, and exercises before emitting the draft.
 function submitForm(): void {
   localError.value = ''
   if (!routineName.value.trim()) {
@@ -162,10 +173,22 @@ function submitForm(): void {
     return
   }
 
+  try {
+    for (const row of validExercises) {
+      validateRestSeconds(row.restSeconds)
+    }
+  } catch (error) {
+    localError.value = error instanceof Error ? error.message : 'El tiempo de descanso no es válido.'
+    return
+  }
+
+  // Ensures normalized non-empty exercise names pass domain checks before emitting.
+  const normalizedName = normalizeText(routineName.value, 80) || requireText(routineName.value, 80, 'El nombre de la rutina')
+
   emit('save', {
     id: props.routine?.id,
     groupId: selectedGroupId.value,
-    name: routineName.value,
+    name: normalizedName,
     orderNumber: parsedOrder,
     exercises: validExercises.map(({ localKey: _localKey, ...rest }) => rest),
   })
@@ -220,6 +243,18 @@ function submitForm(): void {
           maxlength="100"
           :aria-label="`Ejercicio ${index + 1}`"
           placeholder="Nombre del ejercicio"
+        />
+        <input
+          type="number"
+          inputmode="numeric"
+          min="0"
+          max="3600"
+          step="15"
+          class="rest-input"
+          :value="row.restSeconds ?? ''"
+          :aria-label="`Descanso en segundos para ejercicio ${index + 1}`"
+          placeholder="Desc. (s)"
+          @input="updateRowRestSeconds(index, ($event.target as HTMLInputElement).value)"
         />
         <div class="row-actions">
           <button class="mini-button" type="button" aria-label="Subir ejercicio" :disabled="index === 0" @click="moveExerciseRow(index, -1)">↑</button>

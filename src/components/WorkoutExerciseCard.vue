@@ -1,6 +1,6 @@
 <script setup lang="ts">
 // Isolated per-exercise card for logging per-set weight and repetitions without re-rendering sibling cards.
-import { computed } from 'vue'
+import { computed, onUnmounted, ref } from 'vue'
 import { calculateVolume } from '../domain/statistics.ts'
 import {
   addSetToExerciseDraft,
@@ -18,6 +18,54 @@ const props = defineProps<{
 const emit = defineEmits<{
   update: [exercise: WorkoutExerciseDraft]
 }>()
+
+const restEndsAtMs = ref<number | null>(null)
+const remainingRestSeconds = ref(0)
+let restIntervalId: ReturnType<typeof setInterval> | null = null
+
+// Formats rest seconds into concise MM:SS or Xs notation.
+const formattedRemainingRest = computed(() => {
+  const sec = remainingRestSeconds.value
+  const m = Math.floor(sec / 60)
+  const s = sec % 60
+  return m > 0 ? `${m}:${String(s).padStart(2, '0')}` : `${sec}s`
+})
+
+// Starts or restarts the local rest countdown timer using wall-clock timestamps.
+function startRestTimer(): void {
+  const targetSeconds = props.exercise.restSeconds
+  if (!targetSeconds || targetSeconds <= 0) return
+  stopRestTimer()
+  restEndsAtMs.value = Date.now() + targetSeconds * 1000
+  remainingRestSeconds.value = targetSeconds
+  restIntervalId = setInterval(() => {
+    if (restEndsAtMs.value === null) return
+    const left = Math.max(0, Math.ceil((restEndsAtMs.value - Date.now()) / 1000))
+    remainingRestSeconds.value = left
+    if (left === 0) stopRestTimer()
+  }, 250)
+}
+
+// Stops the active rest countdown and clears its interval handle.
+function stopRestTimer(): void {
+  if (restIntervalId !== null) {
+    clearInterval(restIntervalId)
+    restIntervalId = null
+  }
+  restEndsAtMs.value = null
+  remainingRestSeconds.value = 0
+}
+
+onUnmounted(stopRestTimer)
+
+// Updates configured rest seconds for this exercise without mutating sibling cards.
+function updateRestSeconds(rawValue: string): void {
+  const trimmed = rawValue.trim()
+  const parsed = trimmed === '' ? null : Math.trunc(Number(trimmed))
+  const nextValue = parsed !== null && Number.isFinite(parsed) && parsed >= 0 && parsed <= 3600 ? parsed : null
+  if (nextValue === null || nextValue === 0) stopRestTimer()
+  emit('update', { ...props.exercise, restSeconds: nextValue })
+}
 
 // Computes partial exercise volume using only sets with valid weight and repetition values.
 const exerciseVolume = computed(() =>
@@ -95,6 +143,42 @@ function handleCopyFirstSet(): void {
         </div>
       </div>
       <span class="volume-pill">{{ Math.round(exerciseVolume) }} kg</span>
+    </div>
+
+    <div class="rest-control-row" aria-label="Tiempo de descanso del ejercicio">
+      <label class="rest-field-inline">
+        <span>Descanso (seg)</span>
+        <input
+          type="number"
+          inputmode="numeric"
+          min="0"
+          max="3600"
+          step="15"
+          placeholder="Ej. 90"
+          :value="exercise.restSeconds ?? ''"
+          :aria-label="`Tiempo de descanso en segundos para ${exercise.exerciseName}`"
+          @input="updateRestSeconds(($event.target as HTMLInputElement).value)"
+        />
+      </label>
+
+      <div class="rest-presets">
+        <button
+          v-if="restEndsAtMs !== null"
+          type="button"
+          class="chip-button active-chip"
+          @click="stopRestTimer"
+        >
+          ⏱ {{ formattedRemainingRest }} · Detener
+        </button>
+        <button
+          v-else-if="exercise.restSeconds && exercise.restSeconds > 0"
+          type="button"
+          class="chip-button train-chip"
+          @click="startRestTimer"
+        >
+          ⏱ Descansar {{ exercise.restSeconds }}s
+        </button>
+      </div>
     </div>
 
     <div v-if="exercise.sets.length > 1" class="bulk-actions" aria-label="Acciones masivas">

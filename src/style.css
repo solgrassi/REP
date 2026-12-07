@@ -291,7 +291,8 @@ h1 span { color: var(--accent); }
 
 .hint, .routine-card-head p, .empty-state p { margin: 0; color: var(--muted); font-size: 12px; line-height: 1.45; }
 .day-editor { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--line); }
-.exercise-editor { display: grid; grid-template-columns: 22px minmax(0, 1fr) auto; align-items: center; gap: 7px; margin-top: 8px; }
+.exercise-editor { display: grid; grid-template-columns: 22px minmax(0, 1fr) 74px auto; align-items: center; gap: 6px; margin-top: 8px; }
+.rest-input { text-align: center; padding: 9px 6px !important; font-size: 12px; }
 .exercise-index { color: var(--muted); font-size: 12px; font-weight: 700; text-align: center; }
 .row-actions { display: flex; flex: 0 0 auto; gap: 4px; }
 .mini-button {
@@ -348,8 +349,49 @@ h1 span { color: var(--accent); }
 .routine-card details { margin-top: 10px; border-top: 1px solid var(--line); padding-top: 8px; color: var(--muted); font-size: 12px; }
 .routine-card summary { cursor: pointer; font-weight: 650; }
 .routine-exercises-list { margin: 8px 0 0; padding-left: 22px; line-height: 1.7; color: var(--text); }
+.muted-inline { color: var(--muted); font-size: 11px; }
 
-/* Styles today's workout logging cards and set input tables. */
+/* Styles today's workout logging cards, elapsed session timer, and rest controls. */
+.elapsed-pill {
+  padding: 3px 9px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--accent) 14%, var(--surface-raised));
+  color: var(--accent);
+  font-size: 12px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+.rest-control-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  border-radius: 11px;
+  background: var(--background);
+}
+.rest-field-inline {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 600;
+}
+.rest-field-inline input {
+  width: 78px;
+  min-height: 36px;
+  padding: 4px 8px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: var(--surface);
+  color: var(--text);
+  text-align: center;
+}
+.rest-presets { display: flex; gap: 6px; }
+.scope-time-pills { display: flex; flex-wrap: wrap; gap: 6px; }
 .session-summary-strip {
   display: flex;
   flex-wrap: wrap;

@@ -2,6 +2,7 @@
 // Coordinates view navigation, lazy indexed data loading, and active workout workflow state.
 import { computed, onMounted, ref } from 'vue'
 import AppNavigation, { type AppPage } from './components/AppNavigation.vue'
+import { computeSessionDurationSeconds } from './domain/statistics.ts'
 import { useTheme } from './composables/useTheme.ts'
 import {
   deleteRoutine,
@@ -232,10 +233,17 @@ async function handleStartWorkout(routine: RoutineView): Promise<void> {
 async function handleSaveSession(): Promise<void> {
   if (!activeWorkoutDraft.value) return
   await runMutation(async () => {
-    await saveWorkoutSession(props.repository!, activeWorkoutDraft.value!)
+    const saved = await saveWorkoutSession(props.repository!, activeWorkoutDraft.value!)
     const routineName = activeWorkoutDraft.value!.routineName
+    const durationSeconds = computeSessionDurationSeconds(saved.startedAt, saved.completedAt)
+    const durationSuffix =
+      durationSeconds !== null
+        ? durationSeconds < 60
+          ? ` (${durationSeconds}s)`
+          : ` (${Math.round(durationSeconds / 60)} min)`
+        : ''
     activeWorkoutDraft.value = null
-    savedSessionMessage.value = `Entrenamiento "${routineName}" guardado en el dispositivo.`
+    savedSessionMessage.value = `Entrenamiento "${routineName}" guardado en el dispositivo${durationSuffix}.`
   }, 'No se pudo guardar la sesión de entrenamiento.')
 }
 
