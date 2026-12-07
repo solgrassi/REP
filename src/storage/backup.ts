@@ -287,6 +287,10 @@ function validateEntity(store: StoreName, value: unknown): value is EntityMap[St
         Number.isInteger(value.sortOrder) &&
         Number(value.sortOrder) >= 0 &&
         (value.restSeconds === undefined || nonNegativeInteger('restSeconds')) &&
+        (value.restIntervals === undefined ||
+          (Array.isArray(value.restIntervals) &&
+            value.restIntervals.length <= 100 &&
+            value.restIntervals.every((item) => Number.isInteger(item) && item >= 1 && item <= 3_600))) &&
         text('notes')
       )
     case 'sets':

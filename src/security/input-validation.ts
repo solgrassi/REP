@@ -57,3 +57,17 @@ export function validateRestSeconds(value: number | null | undefined): number | 
   }
   return value
 }
+
+// Validates recorded rest interval durations in seconds (1 to 3600s each, up to 100 intervals per exercise).
+export function validateRestIntervals(values: readonly number[] | undefined): number[] {
+  if (!values) return []
+  if (values.length > 100) {
+    throw new RangeError('No se pueden registrar más de 100 descansos por ejercicio.')
+  }
+  return values.map((seconds) => {
+    if (!Number.isInteger(seconds) || seconds < 1 || seconds > 3_600) {
+      throw new RangeError('Cada descanso registrado debe durar entre 1 y 3600 segundos.')
+    }
+    return seconds
+  })
+}
