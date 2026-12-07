@@ -34,14 +34,16 @@ describe('statistics-service', () => {
     const lowerView = (await getRoutineView(repo, lowerA.id))!
     const upperView = (await getRoutineView(repo, upper.id))!
 
-    // Session 1 for Piernas A: Squat 80x8, 40 minutes, 120s rest
+    // Session 1 for Piernas A: Squat 80x8, 40 minutes, 2 rests of 120s
     const d1 = await createSessionDraftFromRoutine(repo, lowerView, new Date('2026-11-25T10:00:00.000Z'))
+    d1.exercises[0].restIntervals = [120, 120]
     d1.exercises[0].sets = [{ localId: '1', setNumber: 1, weight: 80, reps: 8, rir: null, rpe: null, notes: null }]
     await saveWorkoutSession(repo, d1, new Date('2026-11-25T10:40:00.000Z'))
 
-    // Session 2 for Piernas A: Squat 85x8 (weight PR and +5 kg over prior session), 50 minutes, 150s rest
+    // Session 2 for Piernas A: Squat 85x8 (weight PR and +5 kg over prior session), 50 minutes, rests 150s + 180s
     const d2 = await createSessionDraftFromRoutine(repo, lowerView, new Date('2026-12-02T10:00:00.000Z'))
     d2.exercises[0].restSeconds = 150
+    d2.exercises[0].restIntervals = [150, 180]
     d2.exercises[0].sets = [{ localId: '2', setNumber: 1, weight: 85, reps: 8, rir: null, rpe: null, notes: null }]
     await saveWorkoutSession(repo, d2, new Date('2026-12-02T10:50:00.000Z'))
 
@@ -70,10 +72,14 @@ describe('statistics-service', () => {
     assert.equal(scoped.averageDurationSeconds, 2700)
     assert.equal(scoped.minDurationSeconds, 2400)
     assert.equal(scoped.maxDurationSeconds, 3000)
-    assert.equal(scoped.averageRestSeconds, 135)
+    assert.equal(scoped.totalRestCount, 4)
+    assert.equal(scoped.totalRestSeconds, 570)
+    assert.equal(scoped.averageRestSeconds, 143)
     assert.equal(scoped.exerciseComparisons[0].deltaWeight, 5)
     assert.equal(scoped.exerciseComparisons[0].isWeightPR, true)
     assert.equal(scoped.exerciseComparisons[0].restSeconds, 150)
+    assert.equal(scoped.exerciseComparisons[0].restCount, 2)
+    assert.deepEqual(scoped.exerciseComparisons[0].restIntervals, [150, 180])
 
     const squatOption = context.exerciseOptions.find((item) => item.name === 'Sentadilla')!
     const getAllBeforeExercise = repo.getAllCalls
@@ -85,7 +91,11 @@ describe('statistics-service', () => {
     const brzyckiReport = computeExerciseReportFromCache(cache, null, 'brzycki')
     assert.equal(epleyReport.entries.length, 2)
     assert.equal(epleyReport.entries[0].restSeconds, 120)
+    assert.equal(epleyReport.entries[0].restCount, 2)
+    assert.deepEqual(epleyReport.entries[0].restIntervals, [120, 120])
     assert.equal(epleyReport.entries[1].restSeconds, 150)
+    assert.equal(epleyReport.entries[1].restCount, 2)
+    assert.deepEqual(epleyReport.entries[1].restIntervals, [150, 180])
     assert.ok(epleyReport.personalRecords.bestEstimated1RM!.value !== brzyckiReport.personalRecords.bestEstimated1RM!.value)
   })
 })

@@ -58,8 +58,8 @@ describe('session-service', () => {
     assert.equal(press.sets.length, 1)
     assert.equal(press.sets[0].setNumber, 1)
 
-    draft.exercises[0] = { ...squat, restSeconds: 150 }
-    draft.exercises[1] = press
+    draft.exercises[0] = { ...squat, restSeconds: 150, restIntervals: [150, 135] }
+    draft.exercises[1] = { ...press, restIntervals: [90] }
     draft.notes = 'Sesión sólida'
 
     const savedSession = await saveWorkoutSession(repo, draft, new Date('2026-12-05T11:00:00.000Z'))
@@ -70,7 +70,9 @@ describe('session-service', () => {
     const savedSessionExercises = await repo.getByIndex('sessionExercises', 'sessionId', savedSession.id)
     const orderedSe = savedSessionExercises.sort((a, b) => a.sortOrder - b.sortOrder)
     assert.equal(orderedSe[0].restSeconds, 150)
+    assert.deepEqual(orderedSe[0].restIntervals, [150, 135])
     assert.equal(orderedSe[1].restSeconds, 90)
+    assert.deepEqual(orderedSe[1].restIntervals, [90])
 
     const savedSets = await repo.getAll('sets')
     assert.equal(savedSets.length, 4)
@@ -107,5 +109,9 @@ describe('session-service', () => {
     draft.exercises[0].sets[0] = { ...draft.exercises[0].sets[0], weight: 60, reps: 10 }
 
     await assert.rejects(() => saveWorkoutSession(repo, draft), /tiempo de descanso/)
+
+    draft.exercises[0].restSeconds = 90
+    draft.exercises[0].restIntervals = [0]
+    await assert.rejects(() => saveWorkoutSession(repo, draft), /Cada descanso registrado/)
   })
 })
