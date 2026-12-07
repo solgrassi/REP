@@ -32,6 +32,9 @@ export interface ExerciseSessionEntry {
   startedAt: string
   date: string
   restSeconds: number | null
+  restIntervals: number[]
+  restCount: number
+  totalRestSeconds: number
   maxWeight: number
   repsAtMaxWeight: number
   best1RMWeight: number
@@ -193,7 +196,14 @@ export function analyzeExerciseProgression(
   sets: readonly Pick<SetEntry, 'sessionExerciseId' | 'startedAt' | 'setNumber' | 'weight' | 'reps'>[],
   sessionContextBySessionExercise: ReadonlyMap<
     string,
-    { sessionId: string; routineId: string | null; routineName: string; startedAt: string; restSeconds?: number | null }
+    {
+      sessionId: string
+      routineId: string | null
+      routineName: string
+      startedAt: string
+      restSeconds?: number | null
+      restIntervals?: number[]
+    }
   >,
   formula: OneRepMaxFormula = 'epley',
 ): ExerciseProgressionReport {
@@ -204,6 +214,7 @@ export function analyzeExerciseProgression(
     routineName: string
     startedAt: string
     restSeconds: number | null
+    restIntervals: number[]
     sets: Array<{ weight: number; reps: number; setNumber: number }>
   }
 
@@ -222,6 +233,7 @@ export function analyzeExerciseProgression(
         routineName: context?.routineName ?? 'Sesión registrada',
         startedAt: context?.startedAt ?? set.startedAt,
         restSeconds: context?.restSeconds ?? null,
+        restIntervals: [...(context?.restIntervals ?? [])],
         sets: [{ weight: set.weight, reps: set.reps, setNumber: set.setNumber }],
       })
     }
@@ -308,6 +320,9 @@ export function analyzeExerciseProgression(
       startedAt: bucket.startedAt,
       date,
       restSeconds: bucket.restSeconds,
+      restIntervals: bucket.restIntervals,
+      restCount: bucket.restIntervals.length,
+      totalRestSeconds: bucket.restIntervals.reduce((sum, sec) => sum + sec, 0),
       maxWeight,
       repsAtMaxWeight,
       best1RMWeight,
