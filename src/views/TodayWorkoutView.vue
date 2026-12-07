@@ -24,10 +24,18 @@ const emit = defineEmits<{
 
 const confirmDiscardOpen = ref(false)
 
-// Computes total set rows currently present in the active session draft.
-const totalSetsCount = computed(() => {
+// Counts sets that already have both weight and repetition values entered.
+const completedSetsCount = computed(() => {
   if (!props.draft) return 0
-  return props.draft.exercises.reduce((total, exercise) => total + exercise.sets.length, 0)
+  let count = 0
+  for (const exercise of props.draft.exercises) {
+    for (const setEntry of exercise.sets) {
+      if (setEntry.weight !== null && setEntry.reps !== null && setEntry.weight >= 0 && setEntry.reps >= 1) {
+        count += 1
+      }
+    }
+  }
+  return count
 })
 
 // Computes live session volume by summing only sets with valid weight and repetition values.
@@ -86,7 +94,7 @@ function confirmDiscard(): void {
   <template v-if="draft">
     <div class="session-summary-strip">
       <span>{{ draft.exercises.length }} {{ draft.exercises.length === 1 ? 'ejercicio' : 'ejercicios' }}</span>
-      <span>{{ totalSetsCount }} {{ totalSetsCount === 1 ? 'serie' : 'series' }}</span>
+      <span>{{ completedSetsCount }} {{ completedSetsCount === 1 ? 'serie lista' : 'series listas' }}</span>
       <strong>{{ Math.round(totalSessionVolume) }} kg×reps</strong>
       <SessionElapsedTimer :started-at="draft.startedAt" />
     </div>
@@ -112,7 +120,9 @@ function confirmDiscard(): void {
       />
     </div>
 
-    <button class="primary-button save-button" type="button" :disabled="busy" @click="emit('saveSession')">
+    <p class="hint">Podés guardar el entrenamiento con al menos una serie cargada; los ejercicios vacíos se omiten automáticamente.</p>
+
+    <button class="primary-button save-button" type="button" :disabled="busy || completedSetsCount === 0" @click="emit('saveSession')">
       <span>{{ busy ? 'Guardando sesión…' : 'Guardar entrenamiento de hoy' }}</span>
       <span aria-hidden="true">↗</span>
     </button>

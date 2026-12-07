@@ -81,7 +81,32 @@ describe('session-service', () => {
     assert.equal(nextDraft.exercises[0].lastSummary, '85 kg × 5')
   })
 
-  it('rechaza guardar sesiones sin series o con datos incompletos', async () => {
+  it('permite guardar una sesión parcial con al menos una serie completa aunque otros ejercicios queden vacíos', async () => {
+    const repo = new InMemoryWorkoutRepository()
+    const routine = await saveRoutine(repo, {
+      groupId: null,
+      name: 'Parcial',
+      orderNumber: 1,
+      exercises: [{ name: 'Sentadilla', targetSets: 2 }, { name: 'Press plano', targetSets: 2 }],
+    })
+    const view = (await getRoutineView(repo, routine.id))!
+    const draft = await createSessionDraftFromRoutine(repo, view, new Date('2026-12-07T18:00:00.000Z'))
+
+    // Fills only the first set of the first exercise while leaving all other rows empty.
+    draft.exercises[0].sets[0] = { ...draft.exercises[0].sets[0], weight: 70, reps: 8 }
+
+    const session = await saveWorkoutSession(repo, draft, new Date('2026-12-07T18:20:00.000Z'))
+    const savedExercises = await repo.getByIndex('sessionExercises', 'sessionId', session.id)
+    const savedSets = await repo.getAll('sets')
+
+    assert.equal(savedExercises.length, 1)
+    assert.equal(savedExercises[0].exerciseId, view.exercises[0].exerciseId)
+    assert.equal(savedSets.length, 1)
+    assert.equal(savedSets[0].weight, 70)
+    assert.equal(savedSets[0].reps, 8)
+  })
+
+  it('rechaza guardar sesiones sin ninguna serie completa o con series a medio completar', async () => {
     const repo = new InMemoryWorkoutRepository()
     const routine = await saveRoutine(repo, {
       groupId: null,
@@ -92,6 +117,9 @@ describe('session-service', () => {
     const view = (await getRoutineView(repo, routine.id))!
     const draft = await createSessionDraftFromRoutine(repo, view)
 
+    await assert.rejects(() => saveWorkoutSession(repo, draft), /al menos una serie completa/)
+
+    draft.exercises[0].sets[0] = { ...draft.exercises[0].sets[0], weight: 50, reps: null }
     await assert.rejects(() => saveWorkoutSession(repo, draft), /Completá peso y repeticiones/)
   })
 

@@ -177,15 +177,34 @@ export async function saveWorkoutSession(
   const sessionExercises: SessionExercise[] = []
   const sets: SetEntry[] = []
 
-  const activeExercises = draft.exercises.filter((exercise) => exercise.sets.length > 0)
-  if (activeExercises.length === 0) {
-    throw new Error('Cargá al menos una serie en algún ejercicio antes de guardar.')
-  }
+  for (const exerciseDraft of draft.exercises) {
+    const completedSets: Array<{ weight: number; reps: number; rir: number | null; rpe: number | null; notes: string | null }> = []
 
-  activeExercises.forEach((exerciseDraft, exerciseIndex) => {
+    exerciseDraft.sets.forEach((setDraft, setIndex) => {
+      // Untouched empty set rows are skipped so partial workouts can be saved cleanly.
+      if (setDraft.weight === null && setDraft.reps === null) return
+
+      if (setDraft.weight === null || setDraft.reps === null) {
+        throw new Error(
+          `Completá peso y repeticiones en la serie ${setIndex + 1} de ${exerciseDraft.exerciseName}.`,
+        )
+      }
+
+      completedSets.push({
+        weight: validateWeight(setDraft.weight),
+        reps: validateRepetitions(setDraft.reps),
+        rir: setDraft.rir,
+        rpe: setDraft.rpe,
+        notes: setDraft.notes ? normalizeText(setDraft.notes, 200) || null : null,
+      })
+    })
+
+    if (completedSets.length === 0) continue
+
     const sessionExerciseId = crypto.randomUUID()
     const restSeconds = validateRestSeconds(exerciseDraft.restSeconds)
     const restIntervals = validateRestIntervals(exerciseDraft.restIntervals)
+
     sessionExercises.push({
       id: sessionExerciseId,
       createdAt: completedIso,
@@ -195,22 +214,13 @@ export async function saveWorkoutSession(
       sessionId: session.id,
       exerciseId: exerciseDraft.exerciseId,
       startedAt,
-      sortOrder: exerciseIndex,
+      sortOrder: sessionExercises.length,
       restSeconds,
       restIntervals,
       notes: null,
     })
 
-    exerciseDraft.sets.forEach((setDraft, setIndex) => {
-      if (setDraft.weight === null || setDraft.reps === null) {
-        throw new Error(
-          `Completá peso y repeticiones en la serie ${setIndex + 1} de ${exerciseDraft.exerciseName}.`,
-        )
-      }
-
-      const weight = validateWeight(setDraft.weight)
-      const reps = validateRepetitions(setDraft.reps)
-
+    completedSets.forEach((validSet, setIndex) => {
       sets.push({
         id: crypto.randomUUID(),
         createdAt: completedIso,
@@ -221,14 +231,18 @@ export async function saveWorkoutSession(
         exerciseId: exerciseDraft.exerciseId,
         startedAt,
         setNumber: setIndex + 1,
-        weight,
-        reps,
-        rir: setDraft.rir,
-        rpe: setDraft.rpe,
-        notes: setDraft.notes ? normalizeText(setDraft.notes, 200) || null : null,
+        weight: validSet.weight,
+        reps: validSet.reps,
+        rir: validSet.rir,
+        rpe: validSet.rpe,
+        notes: validSet.notes,
       })
     })
-  })
+  }
+
+  if (sets.length === 0) {
+    throw new Error('Cargá al menos una serie completa (peso y repeticiones) antes de guardar.')
+  }
 
   await repository.saveWorkoutBundle(session, sessionExercises, sets)
   return session
