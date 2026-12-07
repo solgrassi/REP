@@ -99,6 +99,11 @@ function formatRest(seconds: number | null): string {
   return rem > 0 ? `${mins}m ${rem}s` : `${mins}m`
 }
 
+// Formats a list of completed rest intervals into a concise summary string.
+function formatRestSummary(intervals: readonly number[]): string {
+  return intervals.map((sec) => formatRest(sec)).join(', ')
+}
+
 function deltaToneClass(value: number | null): string {
   if (value === null || value === 0) return 'delta-neutral'
   return value > 0 ? 'delta-positive' : 'delta-negative'
@@ -212,12 +217,15 @@ const maxScopedWeeklyVolume = computed(() =>
         <template v-else-if="scopedAnalytics && scopedAnalytics.weeklyVolumes.length">
           <p class="hint">Volumen semanal específico de {{ scopedAnalytics.scope.label }} (sin mezclar rutinas externas).</p>
 
-          <div v-if="scopedAnalytics.averageDurationSeconds !== null || scopedAnalytics.averageRestSeconds !== null" class="scope-time-pills">
+          <div v-if="scopedAnalytics.averageDurationSeconds !== null || scopedAnalytics.averageRestSeconds !== null || scopedAnalytics.totalRestCount > 0" class="scope-time-pills">
             <span v-if="scopedAnalytics.averageDurationSeconds !== null" class="delta-pill delta-neutral">
               Duración prom: {{ formatDuration(scopedAnalytics.averageDurationSeconds) }}
             </span>
             <span v-if="scopedAnalytics.minDurationSeconds !== null && scopedAnalytics.maxDurationSeconds !== null && scopedAnalytics.minDurationSeconds !== scopedAnalytics.maxDurationSeconds" class="delta-pill delta-neutral">
               Rango: {{ formatDuration(scopedAnalytics.minDurationSeconds) }} – {{ formatDuration(scopedAnalytics.maxDurationSeconds) }}
+            </span>
+            <span v-if="scopedAnalytics.totalRestCount > 0" class="delta-pill delta-neutral">
+              Descansos: {{ scopedAnalytics.totalRestCount }} ({{ formatDuration(scopedAnalytics.totalRestSeconds) }})
             </span>
             <span v-if="scopedAnalytics.averageRestSeconds !== null" class="delta-pill delta-neutral">
               Descanso prom: {{ formatRest(scopedAnalytics.averageRestSeconds) }}
@@ -249,7 +257,7 @@ const maxScopedWeeklyVolume = computed(() =>
                     <span v-if="item.isWeightPR" class="pr-badge">PR</span>
                   </strong>
                   <span>
-                    Máx: {{ formatNumber(item.latestWeight, 1) }} kg × {{ item.latestReps }} · 1RM est: {{ formatNumber(item.latest1RM, 1) }} kg<template v-if="item.restSeconds !== null"> · Desc: {{ formatRest(item.restSeconds) }}</template>
+                    Máx: {{ formatNumber(item.latestWeight, 1) }} kg × {{ item.latestReps }} · 1RM est: {{ formatNumber(item.latest1RM, 1) }} kg<template v-if="item.restCount > 0"> · {{ item.restCount }} {{ item.restCount === 1 ? 'descanso' : 'descansos' }} ({{ formatRestSummary(item.restIntervals) }})</template><template v-else-if="item.restSeconds !== null"> · Desc. obj: {{ formatRest(item.restSeconds) }}</template>
                   </span>
                 </div>
                 <div class="delta-stack">
@@ -378,7 +386,7 @@ const maxScopedWeeklyVolume = computed(() =>
                     {{ entry.date }} · {{ formatNumber(entry.maxWeight, 1) }} kg × {{ entry.repsAtMaxWeight }}
                   </strong>
                   <span>
-                    {{ entry.routineName }} · {{ entry.setCount }} series · {{ entry.totalReps }} reps totales · 1RM: {{ formatNumber(entry.estimated1RM, 1) }} kg<template v-if="entry.restSeconds !== null"> · Desc: {{ formatRest(entry.restSeconds) }}</template>
+                    {{ entry.routineName }} · {{ entry.setCount }} series · {{ entry.totalReps }} reps totales · 1RM: {{ formatNumber(entry.estimated1RM, 1) }} kg<template v-if="entry.restCount > 0"> · {{ entry.restCount }} {{ entry.restCount === 1 ? 'descanso' : 'descansos' }} ({{ formatRestSummary(entry.restIntervals) }})</template><template v-else-if="entry.restSeconds !== null"> · Desc. obj: {{ formatRest(entry.restSeconds) }}</template>
                   </span>
                 </div>
                 <div class="badge-row">

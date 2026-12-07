@@ -390,7 +390,36 @@ h1 span { color: var(--accent); }
   color: var(--text);
   text-align: center;
 }
-.rest-presets { display: flex; gap: 6px; }
+.rest-presets { display: flex; align-items: center; gap: 6px; }
+.rest-alert-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 9px 12px;
+  border: 1px solid color-mix(in srgb, var(--success) 60%, var(--line));
+  border-radius: 11px;
+  background: color-mix(in srgb, var(--success) 16%, var(--surface));
+  color: var(--success);
+  font-size: 13px;
+  font-weight: 700;
+}
+.recorded-rests {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+.rest-log-chip {
+  padding: 3px 8px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--surface-raised);
+  color: var(--text);
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+}
 .scope-time-pills { display: flex; flex-wrap: wrap; gap: 6px; }
 .session-summary-strip {
   display: flex;

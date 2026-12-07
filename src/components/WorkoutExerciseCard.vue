@@ -1,7 +1,6 @@
 <script setup lang="ts">
-// Isolated per-exercise card for logging per-set weight and repetitions without re-rendering sibling cards.
+// Isolated per-exercise card for logging sets, rest intervals with completion alert, and bulk actions.
 import { computed, onUnmounted, ref } from 'vue'
-import { calculateVolume } from '../domain/statistics.ts'
 import {
   addSetToExerciseDraft,
   applyExerciseBulkWeight,
@@ -19,62 +18,22 @@ const emit = defineEmits<{
   update: [exercise: WorkoutExerciseDraft]
 }>()
 
+const restStartedAtMs = ref<number | null>(null)
 const restEndsAtMs = ref<number | null>(null)
+const restTargetSeconds = ref(0)
 const remainingRestSeconds = ref(0)
+const elapsedRestSeconds = ref(0)
+const restCompletedSeconds = ref<number | null>(null)
 let restIntervalId: ReturnType<typeof setInterval> | null = null
 
-// Formats rest seconds into concise MM:SS or Xs notation.
-const formattedRemainingRest = computed(() => {
-  const sec = remainingRestSeconds.value
-  const m = Math.floor(sec / 60)
-  const s = sec % 60
-  return m > 0 ? `${m}:${String(s).padStart(2, '0')}` : `${sec}s`
-})
-
-// Starts or restarts the local rest countdown timer using wall-clock timestamps.
-function startRestTimer(): void {
-  const targetSeconds = props.exercise.restSeconds
-  if (!targetSeconds || targetSeconds <= 0) return
-  stopRestTimer()
-  restEndsAtMs.value = Date.now() + targetSeconds * 1000
-  remainingRestSeconds.value = targetSeconds
-  restIntervalId = setInterval(() => {
-    if (restEndsAtMs.value === null) return
-    const left = Math.max(0, Math.ceil((restEndsAtMs.value - Date.now()) / 1000))
-    remainingRestSeconds.value = left
-    if (left === 0) stopRestTimer()
-  }, 250)
+// Formats a duration in seconds as MM:SS or Xs.
+function formatSeconds(seconds: number): string {
+  const m = Math.floor(seconds / 60)
+  const s = seconds % 60
+  return m > 0 ? `${m}:${String(s).padStart(2, '0')}` : `${s}s`
 }
 
-// Stops the active rest countdown and clears its interval handle.
-function stopRestTimer(): void {
-  if (restIntervalId !== null) {
-    clearInterval(restIntervalId)
-    restIntervalId = null
-  }
-  restEndsAtMs.value = null
-  remainingRestSeconds.value = 0
-}
-
-onUnmounted(stopRestTimer)
-
-// Updates configured rest seconds for this exercise without mutating sibling cards.
-function updateRestSeconds(rawValue: string): void {
-  const trimmed = rawValue.trim()
-  const parsed = trimmed === '' ? null : Math.trunc(Number(trimmed))
-  const nextValue = parsed !== null && Number.isFinite(parsed) && parsed >= 0 && parsed <= 3600 ? parsed : null
-  if (nextValue === null || nextValue === 0) stopRestTimer()
-  emit('update', { ...props.exercise, restSeconds: nextValue })
-}
-
-// Computes partial exercise volume using only sets with valid weight and repetition values.
-const exerciseVolume = computed(() =>
-  calculateVolume(
-    props.exercise.sets
-      .filter((set) => set.weight !== null && set.reps !== null && set.weight >= 0 && set.reps >= 1)
-      .map((set) => ({ weight: set.weight as number, reps: set.reps as number })),
-  ),
-)
+const formattedRemainingRest = computed(() => formatSeconds(remainingRestSeconds.value))
 
 // Indicates whether the first set has a valid numeric weight available for bulk weight copying.
 const firstSetWeight = computed(() => {
@@ -95,6 +54,96 @@ const canCopyFirstSet = computed(() => {
     first.reps >= 1
   )
 })
+
+// Emits an updated exercise draft appending a completed rest interval in seconds.
+function recordRestInterval(seconds: number): void {
+  const clamped = Math.min(3_600, Math.max(1, Math.round(seconds)))
+  emit('update', {
+    ...props.exercise,
+    restIntervals: [...props.exercise.restIntervals, clamped],
+  })
+}
+
+// Removes a previously recorded rest interval by index.
+function removeRestInterval(intervalIndex: number): void {
+  emit('update', {
+    ...props.exercise,
+    restIntervals: props.exercise.restIntervals.filter((_, idx) => idx !== intervalIndex),
+  })
+}
+
+// Triggers a tactile vibration pattern when supported by the mobile browser.
+function notifyRestFinished(): void {
+  try {
+    if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
+      navigator.vibrate([220, 100, 220, 100, 320])
+    }
+  } catch {
+    // Vibration failures on unsupported browsers do not interrupt the visual completion alert.
+  }
+}
+
+// Starts or restarts the local rest countdown timer using wall-clock timestamps.
+function startRestTimer(): void {
+  const targetSeconds = props.exercise.restSeconds
+  if (!targetSeconds || targetSeconds <= 0) return
+  cancelRestTimer()
+  restCompletedSeconds.value = null
+  const now = Date.now()
+  restStartedAtMs.value = now
+  restEndsAtMs.value = now + targetSeconds * 1000
+  restTargetSeconds.value = targetSeconds
+  remainingRestSeconds.value = targetSeconds
+  elapsedRestSeconds.value = 0
+
+  restIntervalId = setInterval(() => {
+    if (restEndsAtMs.value === null || restStartedAtMs.value === null) return
+    const current = Date.now()
+    const left = Math.max(0, Math.ceil((restEndsAtMs.value - current) / 1000))
+    remainingRestSeconds.value = left
+    elapsedRestSeconds.value = Math.max(0, Math.floor((current - restStartedAtMs.value) / 1000))
+
+    if (left === 0) {
+      const completed = restTargetSeconds.value
+      cancelRestTimer()
+      restCompletedSeconds.value = completed
+      notifyRestFinished()
+      recordRestInterval(completed)
+    }
+  }, 250)
+}
+
+// Completes an active rest early and persists the actual elapsed rest seconds.
+function finishRestEarly(): void {
+  if (restStartedAtMs.value === null) return
+  const elapsed = Math.max(1, Math.round((Date.now() - restStartedAtMs.value) / 1000))
+  cancelRestTimer()
+  recordRestInterval(elapsed)
+}
+
+// Stops the active rest countdown without recording an interval.
+function cancelRestTimer(): void {
+  if (restIntervalId !== null) {
+    clearInterval(restIntervalId)
+    restIntervalId = null
+  }
+  restStartedAtMs.value = null
+  restEndsAtMs.value = null
+  restTargetSeconds.value = 0
+  remainingRestSeconds.value = 0
+  elapsedRestSeconds.value = 0
+}
+
+onUnmounted(cancelRestTimer)
+
+// Updates configured rest seconds for this exercise without mutating sibling cards.
+function updateRestSeconds(rawValue: string): void {
+  const trimmed = rawValue.trim()
+  const parsed = trimmed === '' ? null : Math.trunc(Number(trimmed))
+  const nextValue = parsed !== null && Number.isFinite(parsed) && parsed >= 0 && parsed <= 3600 ? parsed : null
+  if (nextValue === null || nextValue === 0) cancelRestTimer()
+  emit('update', { ...props.exercise, restSeconds: nextValue })
+}
 
 // Updates a single set numeric field by producing an immutable exercise draft copy.
 function updateSetField(localId: string, field: 'weight' | 'reps', rawValue: string): void {
@@ -132,7 +181,7 @@ function handleCopyFirstSet(): void {
 </script>
 
 <template>
-  <!-- Mobile tactile card for individual set logging and per-exercise bulk actions. -->
+  <!-- Mobile tactile card for individual set logging, rest timer alerts, and per-exercise bulk actions. -->
   <article class="workout-card" :aria-label="exercise.exerciseName">
     <div class="workout-card-head">
       <div class="workout-title-row">
@@ -142,7 +191,6 @@ function handleCopyFirstSet(): void {
           <p v-if="exercise.lastSummary" class="hint">Última vez: {{ exercise.lastSummary }}</p>
         </div>
       </div>
-      <span class="volume-pill">{{ Math.round(exerciseVolume) }} kg</span>
     </div>
 
     <div class="rest-control-row" aria-label="Tiempo de descanso del ejercicio">
@@ -162,14 +210,23 @@ function handleCopyFirstSet(): void {
       </label>
 
       <div class="rest-presets">
-        <button
-          v-if="restEndsAtMs !== null"
-          type="button"
-          class="chip-button active-chip"
-          @click="stopRestTimer"
-        >
-          ⏱ {{ formattedRemainingRest }} · Detener
-        </button>
+        <template v-if="restEndsAtMs !== null">
+          <button
+            type="button"
+            class="chip-button active-chip"
+            @click="finishRestEarly"
+          >
+            ⏱ {{ formattedRemainingRest }} · Listo ({{ elapsedRestSeconds }}s)
+          </button>
+          <button
+            type="button"
+            class="mini-button danger"
+            aria-label="Cancelar descanso"
+            @click="cancelRestTimer"
+          >
+            ×
+          </button>
+        </template>
         <button
           v-else-if="exercise.restSeconds && exercise.restSeconds > 0"
           type="button"
@@ -179,6 +236,25 @@ function handleCopyFirstSet(): void {
           ⏱ Descansar {{ exercise.restSeconds }}s
         </button>
       </div>
+    </div>
+
+    <div v-if="restCompletedSeconds !== null" class="rest-alert-banner" role="status" aria-live="polite">
+      <span>¡Terminó el descanso! ({{ formatSeconds(restCompletedSeconds) }})</span>
+      <button type="button" class="text-button" @click="restCompletedSeconds = null">Entendido</button>
+    </div>
+
+    <div v-if="exercise.restIntervals.length" class="recorded-rests" aria-label="Descansos registrados">
+      <span class="hint">Descansos ({{ exercise.restIntervals.length }}):</span>
+      <button
+        v-for="(seconds, restIdx) in exercise.restIntervals"
+        :key="`${exercise.localId}-rest-${restIdx}`"
+        type="button"
+        class="rest-log-chip"
+        :aria-label="`Quitar descanso ${restIdx + 1} de ${seconds} segundos`"
+        @click="removeRestInterval(restIdx)"
+      >
+        {{ formatSeconds(seconds) }} ×
+      </button>
     </div>
 
     <div v-if="exercise.sets.length > 1" class="bulk-actions" aria-label="Acciones masivas">
