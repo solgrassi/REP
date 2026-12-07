@@ -13,7 +13,7 @@ import {
   rebalanceConsecutiveOrder,
   sortByOrderNumber,
 } from '../domain/routine-rules.ts'
-import { normalizeText, requireText } from '../security/input-validation.ts'
+import { normalizeText, requireText, validateRestSeconds } from '../security/input-validation.ts'
 import type { SoftDeleteTarget, WorkoutRepository } from '../storage/workout-repository.ts'
 
 // Defines the editable exercise fields within a routine draft.
@@ -328,7 +328,10 @@ export async function saveRoutine(repository: WorkoutRepository, draft: RoutineD
       targetSets: itemDraft.targetSets ?? priorItem?.targetSets ?? null,
       targetReps: itemDraft.targetReps ?? priorItem?.targetReps ?? null,
       targetWeight: itemDraft.targetWeight ?? priorItem?.targetWeight ?? null,
-      restSeconds: itemDraft.restSeconds ?? priorItem?.restSeconds ?? null,
+      restSeconds:
+        itemDraft.restSeconds !== undefined
+          ? validateRestSeconds(itemDraft.restSeconds)
+          : (priorItem?.restSeconds ?? null),
       updatedAt: now,
       deletedAt: null,
       syncStatus: 'pending',

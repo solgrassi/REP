@@ -49,6 +49,7 @@ export interface RoutineExerciseComparison {
   latestWeight: number
   latestReps: number
   latest1RM: number
+  restSeconds: number | null
   deltaWeight: number | null
   deltaReps: number | null
   isWeightPR: boolean
@@ -57,6 +58,10 @@ export interface RoutineExerciseComparison {
 // Holds analytics scoped to a single routine or group without mixing heterogeneous volumes.
 export interface ScopedRoutineAnalytics {
   scope: AnalyticsScopeOption
+  averageDurationSeconds: number | null
+  minDurationSeconds: number | null
+  maxDurationSeconds: number | null
+  averageRestSeconds: number | null
   weeklyVolumes: WeeklyVolumePoint[]
   sessionProgression: Array<RoutineSessionPoint & { routineName: string }>
   exerciseComparisons: RoutineExerciseComparison[]
@@ -69,7 +74,7 @@ export interface ExerciseAnalyticsCache {
   sets: SetEntry[]
   sessionContextBySessionExercise: Map<
     string,
-    { sessionId: string; routineId: string | null; routineName: string; startedAt: string }
+    { sessionId: string; routineId: string | null; routineName: string; startedAt: string; restSeconds?: number | null }
   >
 }
 
@@ -177,6 +182,10 @@ export async function loadScopedRoutineAnalytics(
   if (matchingSessions.length === 0) {
     return {
       scope,
+      averageDurationSeconds: null,
+      minDurationSeconds: null,
+      maxDurationSeconds: null,
+      averageRestSeconds: null,
       weeklyVolumes: [],
       sessionProgression: [],
       exerciseComparisons: [],
@@ -218,8 +227,26 @@ export async function loadScopedRoutineAnalytics(
     scope.kind === 'routine',
   )
 
+  const durations = sessionProgression
+    .map((point) => point.durationSeconds)
+    .filter((duration): duration is number => duration !== null)
+  const averageDurationSeconds =
+    durations.length > 0 ? Math.round(durations.reduce((sum, d) => sum + d, 0) / durations.length) : null
+  const minDurationSeconds = durations.length > 0 ? Math.min(...durations) : null
+  const maxDurationSeconds = durations.length > 0 ? Math.max(...durations) : null
+
+  const restValues = allSessionExercises
+    .map((se) => se.restSeconds)
+    .filter((rest): rest is number => rest !== undefined && rest !== null)
+  const averageRestSeconds =
+    restValues.length > 0 ? Math.round(restValues.reduce((sum, r) => sum + r, 0) / restValues.length) : null
+
   return {
     scope,
+    averageDurationSeconds,
+    minDurationSeconds,
+    maxDurationSeconds,
+    averageRestSeconds,
     weeklyVolumes,
     sessionProgression,
     exerciseComparisons,
@@ -240,7 +267,7 @@ export async function loadExerciseAnalyticsCache(
   const activeSets: SetEntry[] = []
   const sessionContextBySessionExercise = new Map<
     string,
-    { sessionId: string; routineId: string | null; routineName: string; startedAt: string }
+    { sessionId: string; routineId: string | null; routineName: string; startedAt: string; restSeconds?: number | null }
   >()
 
   const activeSessionExerciseIds = new Set<string>()
@@ -255,6 +282,7 @@ export async function loadExerciseAnalyticsCache(
       routineId: session.routineId,
       routineName,
       startedAt: session.startedAt,
+      restSeconds: se.restSeconds ?? null,
     })
   }
 
@@ -302,7 +330,7 @@ function buildRoutineExerciseComparisons(
   const setsByExercise = new Map<string, SetEntry[]>()
   const seContext = new Map<
     string,
-    { sessionId: string; routineId: string | null; routineName: string; startedAt: string }
+    { sessionId: string; routineId: string | null; routineName: string; startedAt: string; restSeconds?: number | null }
   >()
 
   for (const se of sessionExercises) {
@@ -313,6 +341,7 @@ function buildRoutineExerciseComparisons(
       routineId: session.routineId,
       routineName: (session.routineId ? context.routinesById.get(session.routineId)?.name : undefined) ?? '',
       startedAt: session.startedAt,
+      restSeconds: se.restSeconds ?? null,
     })
     const list = setsByExercise.get(se.exerciseId) ?? []
     list.push(...(setsBySessionExercise.get(se.id) ?? []))
@@ -339,6 +368,7 @@ function buildRoutineExerciseComparisons(
       latestWeight: latestEntry.maxWeight,
       latestReps: latestEntry.repsAtMaxWeight,
       latest1RM: latestEntry.estimated1RM,
+      restSeconds: se.restSeconds ?? null,
       deltaWeight: latestEntry.deltaFromPrevious?.weight ?? null,
       deltaReps: latestEntry.deltaFromPrevious?.repsAtMaxWeight ?? null,
       isWeightPR: latestEntry.isWeightPR,

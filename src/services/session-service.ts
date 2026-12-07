@@ -6,7 +6,7 @@ import {
   type WorkoutSession,
 } from '../domain/entities.ts'
 import { applyBulkWeightToSets, copyFirstSetToAll } from '../domain/routine-rules.ts'
-import { normalizeText, validateRepetitions, validateWeight } from '../security/input-validation.ts'
+import { normalizeText, validateRepetitions, validateRestSeconds, validateWeight } from '../security/input-validation.ts'
 import type { WorkoutRepository } from '../storage/workout-repository.ts'
 import type { RoutineView } from './routine-service.ts'
 
@@ -30,6 +30,7 @@ export interface WorkoutExerciseDraft {
   targetSets: number | null
   targetReps: number | null
   targetWeight: number | null
+  restSeconds: number | null
   lastSummary: string | null
   sets: WorkoutSetDraft[]
 }
@@ -78,6 +79,7 @@ export async function createSessionDraftFromRoutine(
       targetSets: item.targetSets,
       targetReps: item.targetReps,
       targetWeight: item.targetWeight,
+      restSeconds: item.restSeconds ?? null,
       lastSummary: latestByExercise.get(item.exerciseId) ?? null,
       sets,
     }
@@ -174,6 +176,7 @@ export async function saveWorkoutSession(
 
   activeExercises.forEach((exerciseDraft, exerciseIndex) => {
     const sessionExerciseId = crypto.randomUUID()
+    const restSeconds = validateRestSeconds(exerciseDraft.restSeconds)
     sessionExercises.push({
       id: sessionExerciseId,
       createdAt: completedIso,
@@ -184,6 +187,7 @@ export async function saveWorkoutSession(
       exerciseId: exerciseDraft.exerciseId,
       startedAt,
       sortOrder: exerciseIndex,
+      restSeconds,
       notes: null,
     })
 

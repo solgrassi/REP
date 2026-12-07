@@ -23,7 +23,7 @@ export interface ExerciseSessionDelta {
   volume: number
 }
 
-// Summarizes exercise performance in a single session along with PR flags and prior-session deltas.
+// Summarizes exercise performance in a single session along with rest interval, PR flags, and prior-session deltas.
 export interface ExerciseSessionEntry {
   sessionKey: string
   sessionId: string | null
@@ -31,6 +31,7 @@ export interface ExerciseSessionEntry {
   routineName: string
   startedAt: string
   date: string
+  restSeconds: number | null
   maxWeight: number
   repsAtMaxWeight: number
   best1RMWeight: number
@@ -66,11 +67,12 @@ export interface WeeklyVolumePoint {
   sessionCount: number
 }
 
-// Represents session-to-session volume progression within a single routine.
+// Represents session-to-session volume and duration progression within a single routine.
 export interface RoutineSessionPoint {
   sessionId: string
   date: string
   startedAt: string
+  durationSeconds: number | null
   volume: number
   deltaVolume: number | null
   deltaPercent: number | null
@@ -83,7 +85,7 @@ export interface WeeklyFrequencyPoint {
   sessionCount: number
 }
 
-// Summarizes training frequency, streaks, and recency consistency metrics.
+// Summarizes training frequency, streaks, duration totals, and recency consistency metrics.
 export interface TrainingConsistencyReport {
   totalSessions: number
   sessionsLast7Days: number
@@ -91,7 +93,19 @@ export interface TrainingConsistencyReport {
   averagePerWeek: number
   currentWeeklyStreak: number
   daysSinceLastSession: number | null
+  averageSessionDurationSeconds: number | null
+  totalTrainingSecondsLast7Days: number
+  totalTrainingSecondsLast30Days: number
   weeklyFrequency: WeeklyFrequencyPoint[]
+}
+
+// Computes elapsed duration in seconds between session start and completion timestamps.
+export function computeSessionDurationSeconds(startedAt: string, completedAt: string | null | undefined): number | null {
+  if (!completedAt) return null
+  const startMs = Date.parse(startedAt)
+  const endMs = Date.parse(completedAt)
+  if (!Number.isFinite(startMs) || !Number.isFinite(endMs) || endMs < startMs) return null
+  return Math.round((endMs - startMs) / 1000)
 }
 
 // Computes total training volume (weight * reps) across a list of sets.
@@ -179,7 +193,7 @@ export function analyzeExerciseProgression(
   sets: readonly Pick<SetEntry, 'sessionExerciseId' | 'startedAt' | 'setNumber' | 'weight' | 'reps'>[],
   sessionContextBySessionExercise: ReadonlyMap<
     string,
-    { sessionId: string; routineId: string | null; routineName: string; startedAt: string }
+    { sessionId: string; routineId: string | null; routineName: string; startedAt: string; restSeconds?: number | null }
   >,
   formula: OneRepMaxFormula = 'epley',
 ): ExerciseProgressionReport {
@@ -189,6 +203,7 @@ export function analyzeExerciseProgression(
     routineId: string | null
     routineName: string
     startedAt: string
+    restSeconds: number | null
     sets: Array<{ weight: number; reps: number; setNumber: number }>
   }
 
@@ -206,6 +221,7 @@ export function analyzeExerciseProgression(
         routineId: context?.routineId ?? null,
         routineName: context?.routineName ?? 'Sesión registrada',
         startedAt: context?.startedAt ?? set.startedAt,
+        restSeconds: context?.restSeconds ?? null,
         sets: [{ weight: set.weight, reps: set.reps, setNumber: set.setNumber }],
       })
     }
@@ -291,6 +307,7 @@ export function analyzeExerciseProgression(
       routineName: bucket.routineName,
       startedAt: bucket.startedAt,
       date,
+      restSeconds: bucket.restSeconds,
       maxWeight,
       repsAtMaxWeight,
       best1RMWeight,
@@ -316,9 +333,9 @@ export function analyzeExerciseProgression(
   }
 }
 
-// Computes session-to-session volume progression within a single routine.
+// Computes session-to-session volume and duration progression within a single routine.
 export function analyzeRoutineProgression(
-  sessions: readonly Pick<WorkoutSession, 'id' | 'startedAt'>[],
+  sessions: ReadonlyArray<Pick<WorkoutSession, 'id' | 'startedAt'> & { completedAt?: string | null }>,
   volumeBySession: ReadonlyMap<string, number>,
 ): RoutineSessionPoint[] {
   const ordered = [...sessions].sort((a, b) => a.startedAt.localeCompare(b.startedAt))
@@ -336,6 +353,7 @@ export function analyzeRoutineProgression(
       sessionId: session.id,
       date: session.startedAt.slice(0, 10),
       startedAt: session.startedAt,
+      durationSeconds: computeSessionDurationSeconds(session.startedAt, session.completedAt),
       volume,
       deltaVolume,
       deltaPercent,
@@ -374,20 +392,36 @@ export function calculateWeeklyVolumes(
     }))
 }
 
-// Computes training frequency, weekly streaks, and days elapsed since the last session.
+// Computes training frequency, weekly streaks, duration averages, and days elapsed since the last session.
 export function calculateTrainingConsistency(
-  sessions: readonly Pick<WorkoutSession, 'startedAt'>[],
+  sessions: ReadonlyArray<Pick<WorkoutSession, 'startedAt'> & { completedAt?: string | null }>,
   referenceDate = new Date(),
 ): TrainingConsistencyReport {
-  const validDates = sessions
-    .map((session) => new Date(session.startedAt))
-    .filter((date) => Number.isFinite(date.getTime()))
-    .sort((a, b) => a.getTime() - b.getTime())
+  const parsedSessions = sessions
+    .map((session) => ({
+      date: new Date(session.startedAt),
+      durationSeconds: computeSessionDurationSeconds(session.startedAt, session.completedAt),
+    }))
+    .filter((entry) => Number.isFinite(entry.date.getTime()))
+    .sort((a, b) => a.date.getTime() - b.date.getTime())
 
+  const validDates = parsedSessions.map((entry) => entry.date)
   const refMs = referenceDate.getTime()
   const dayMs = 86_400_000
-  const sessionsLast7Days = validDates.filter((d) => refMs - d.getTime() <= 7 * dayMs && d.getTime() <= refMs).length
-  const sessionsLast30Days = validDates.filter((d) => refMs - d.getTime() <= 30 * dayMs && d.getTime() <= refMs).length
+  const recent7 = parsedSessions.filter((entry) => refMs - entry.date.getTime() <= 7 * dayMs && entry.date.getTime() <= refMs)
+  const recent30 = parsedSessions.filter((entry) => refMs - entry.date.getTime() <= 30 * dayMs && entry.date.getTime() <= refMs)
+  const sessionsLast7Days = recent7.length
+  const sessionsLast30Days = recent30.length
+
+  const completedDurations = parsedSessions
+    .map((entry) => entry.durationSeconds)
+    .filter((duration): duration is number => duration !== null)
+  const averageSessionDurationSeconds =
+    completedDurations.length > 0
+      ? Math.round(completedDurations.reduce((sum, duration) => sum + duration, 0) / completedDurations.length)
+      : null
+  const totalTrainingSecondsLast7Days = recent7.reduce((sum, entry) => sum + (entry.durationSeconds ?? 0), 0)
+  const totalTrainingSecondsLast30Days = recent30.reduce((sum, entry) => sum + (entry.durationSeconds ?? 0), 0)
 
   const weekCounts = new Map<string, number>()
   for (const date of validDates) {
@@ -439,6 +473,9 @@ export function calculateTrainingConsistency(
     averagePerWeek,
     currentWeeklyStreak,
     daysSinceLastSession,
+    averageSessionDurationSeconds,
+    totalTrainingSecondsLast7Days,
+    totalTrainingSecondsLast30Days,
     weeklyFrequency,
   }
 }
