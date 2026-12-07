@@ -48,3 +48,12 @@ export function validateOrderNumber(value: number, label = 'El número de orden'
   }
   return value
 }
+
+// Validates optional rest duration in seconds as a whole number between 0 and 3600.
+export function validateRestSeconds(value: number | null | undefined): number | null {
+  if (value === null || value === undefined) return null
+  if (!Number.isInteger(value) || value < 0 || value > 3_600) {
+    throw new RangeError('El tiempo de descanso debe ser un entero entre 0 y 3600 segundos.')
+  }
+  return value
+}

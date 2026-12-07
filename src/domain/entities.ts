@@ -52,12 +52,13 @@ export interface WorkoutSession extends EntityMetadata {
   notes: string | null
 }
 
-// Records an exercise performed inside a session while preserving sort order and indexed start time.
+// Records an exercise performed inside a session while preserving sort order, rest interval, and indexed start time.
 export interface SessionExercise extends EntityMetadata {
   sessionId: string
   exerciseId: string
   startedAt: string
   sortOrder: number
+  restSeconds?: number | null
   notes: string | null
 }
 

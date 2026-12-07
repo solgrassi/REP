@@ -286,6 +286,7 @@ function validateEntity(store: StoreName, value: unknown): value is EntityMap[St
         isTimestamp(value.startedAt) &&
         Number.isInteger(value.sortOrder) &&
         Number(value.sortOrder) >= 0 &&
+        (value.restSeconds === undefined || nonNegativeInteger('restSeconds')) &&
         text('notes')
       )
     case 'sets':
