@@ -10,6 +10,12 @@ export interface RecentSessionView {
   exerciseCount: number
   setCount: number
   volume: number
+  // Retains ordered exercise sets as a lookup reference for the next workout.
+  exercises: Array<{
+    id: string
+    name: string
+    sets: Array<{ setNumber: number; weight: number; reps: number; isDropSet: boolean }>
+  }>
 }
 
 // Describes a ranked routine or exercise frequency and omitted planned exercise counts.
@@ -41,20 +47,38 @@ export async function loadRecentSessionHistory(
   ])
   const routineById = new Map(routines.map((routine) => [routine.id, routine]))
   const groupById = new Map(routineGroups.map((group) => [group.id, group]))
-  const records = await Promise.all(sessions.map(async (session) => {
-    const sessionExercises = await repository.getByIndex('sessionExercises', 'sessionId', session.id)
-    const setsByExercise = await Promise.all(sessionExercises.map((exercise) => repository.getByIndex('sets', 'sessionExerciseId', exercise.id)))
+  const exerciseRows = await Promise.all(sessions.map(async (session) => ({
+    session,
+    entries: await repository.getByIndex('sessionExercises', 'sessionId', session.id),
+  })))
+  const uniqueExerciseIds = Array.from(new Set(exerciseRows.flatMap((row) => row.entries.map((entry) => entry.exerciseId))))
+  const exerciseRecords = await Promise.all(uniqueExerciseIds.map(async (id) => [id, await repository.get('exercises', id)] as const))
+  const exerciseById = new Map(exerciseRecords)
+  const records = await Promise.all(exerciseRows.map(async ({ session, entries }) => {
+    const orderedEntries = entries.sort((a, b) => a.sortOrder - b.sortOrder)
+    const setsByExercise = await Promise.all(orderedEntries.map((exercise) => repository.getByIndex('sets', 'sessionExerciseId', exercise.id)))
     const sets = setsByExercise.flat()
     const routine = session.routineId ? routineById.get(session.routineId) : undefined
     const group = routine?.groupId ? groupById.get(routine.groupId) : undefined
+    const exercises = orderedEntries.map((entry, index) => ({
+      id: entry.id,
+      name: exerciseById.get(entry.exerciseId)?.name ?? 'Ejercicio archivado',
+      sets: (setsByExercise[index] ?? []).sort((a, b) => a.setNumber - b.setNumber).map((set) => ({
+        setNumber: set.setNumber,
+        weight: set.weight,
+        reps: set.reps,
+        isDropSet: set.isDropSet ?? false,
+      })),
+    }))
     return {
       id: session.id,
       routineName: routine ? `${group ? `${group.name} · ` : ''}${routine.name}` : 'Sesión libre',
       startedAt: session.startedAt,
       completedAt: session.completedAt,
-      exerciseCount: sessionExercises.length,
+      exerciseCount: orderedEntries.length,
       setCount: sets.length,
       volume: sets.reduce((total, set) => total + (set.isDropSet ? 0 : set.weight * set.reps), 0),
+      exercises,
     }
   }))
   return records.sort((a, b) => b.startedAt.localeCompare(a.startedAt))

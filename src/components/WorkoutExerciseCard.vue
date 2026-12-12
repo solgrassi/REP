@@ -348,7 +348,7 @@ function handleCopyFirstSet(): void {
           :aria-pressed="Boolean(setEntry.isDropSet)"
           :aria-label="setEntry.isDropSet ? `Quitar drop set de la serie ${setEntry.setNumber}` : `Marcar serie ${setEntry.setNumber} como drop set`"
           @click="toggleDropSet(setEntry.localId)"
-        >{{ setEntry.isDropSet ? 'Drop' : '＋' }}</button>
+        >Drop</button>
         <button
           type="button"
           class="mini-button danger"

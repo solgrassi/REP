@@ -30,6 +30,9 @@ describe('session-history-service', () => {
     assert.equal(history[0].routineName, 'Piernas')
     assert.equal(history[0].setCount, 1)
     assert.equal(history[0].volume, 640)
+    assert.deepEqual(history[0].exercises.map((exercise) => ({ name: exercise.name, sets: exercise.sets })), [
+      { name: 'Sentadilla', sets: [{ setNumber: 1, weight: 80, reps: 8, isDropSet: false }] },
+    ])
 
     const usage = await loadUsageAnalytics(repository, new Date('2026-12-11T12:00:00.000Z'))
     assert.equal(usage.periodSessionCount, 1)

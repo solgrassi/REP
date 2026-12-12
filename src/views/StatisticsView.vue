@@ -19,6 +19,7 @@ const props = defineProps<{
   loadingScope: boolean
   loadingExercise: boolean
   usageAnalytics: UsageAnalytics | null
+  loading: boolean
 }>()
 
 const emit = defineEmits<{
@@ -427,6 +428,36 @@ const maxScopedWeeklyVolume = computed(() =>
           <p>Este ejercicio todavía no tiene series registradas para analizar su progresión.</p>
         </div>
       </article>
+    </template>
+
+    <!-- Keeps analytics sections visible during the initial query and when no session data exists. -->
+    <template v-else>
+      <p class="hint stats-loading-note" role="status">
+        {{ loading ? 'Cargando tus datos locales…' : 'Todavía no hay sesiones guardadas. Estos paneles se completarán cuando registres entrenamientos.' }}
+      </p>
+      <div class="stats-placeholder-grid">
+        <article class="chart-card">
+          <p class="eyebrow">FRECUENCIA Y CONSISTENCIA</p><h3>Adherencia semanal</h3>
+          <div class="consistency-grid"><div v-for="label in ['Últimos 7 días', 'Promedio semanal', 'Racha semanal', 'Últimos 30 días']" :key="label" class="mini-stat"><span class="eyebrow">{{ label }}</span><strong>—</strong><small>sesiones</small></div></div>
+          <div class="placeholder-chart" aria-hidden="true"><span v-for="index in 8" :key="index" :style="{ height: `${18 + (index % 3) * 12}%` }"></span></div>
+          <p class="hint">Sesiones por semana y constancia a lo largo del tiempo.</p>
+        </article>
+        <article class="chart-card">
+          <p class="eyebrow">VOLUMEN Y PROGRESIÓN</p><h3>Progreso por rutina</h3>
+          <div class="placeholder-chart" aria-hidden="true"><span v-for="index in 6" :key="index" :style="{ height: `${22 + (index % 4) * 13}%` }"></span></div>
+          <p class="hint">Volumen semanal, duración y cambios entre sesiones de cada rutina.</p>
+        </article>
+        <article class="chart-card">
+          <p class="eyebrow">PROGRESIÓN POR EJERCICIO</p><h3>Carga, 1RM estimado y récords</h3>
+          <div class="placeholder-chart progression-placeholder" aria-hidden="true"><span v-for="index in 6" :key="index" :style="{ height: `${25 + index * 9}%` }"></span></div>
+          <p class="hint">Evolución de cargas y repeticiones, estimación de 1RM y récords personales.</p>
+        </article>
+        <article class="chart-card">
+          <p class="eyebrow">USO REAL · ÚLTIMOS 30 DÍAS</p><h3>Frecuencia y ejercicios salteados</h3>
+          <ul class="placeholder-list" aria-hidden="true"><li v-for="index in 4" :key="index"><span></span><span></span></li></ul>
+          <p class="hint">Rutinas más usadas, ejercicios entrenados y ejercicios planificados que quedaron sin registrar.</p>
+        </article>
+      </div>
     </template>
   </section>
 </template>

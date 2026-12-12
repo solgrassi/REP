@@ -1,6 +1,6 @@
 <script setup lang="ts">
 // Coordinates view navigation, lazy indexed data loading, and active workout workflow state.
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import { onBeforeUnmount, onMounted, ref } from 'vue'
 import AppNavigation, { type AppPage } from './components/AppNavigation.vue'
 import { computeSessionDurationSeconds } from './domain/statistics.ts'
 import { useTheme } from './composables/useTheme.ts'
@@ -39,6 +39,7 @@ import {
 import type { WorkoutRepository } from './storage/workout-repository.ts'
 import { loadRecentSessionHistory, loadUsageAnalytics, type RecentSessionView, type UsageAnalytics } from './services/session-history-service.ts'
 import HomeView from './views/HomeView.vue'
+import HistoryView from './views/HistoryView.vue'
 import RoutinesView from './views/RoutinesView.vue'
 import StatisticsView from './views/StatisticsView.vue'
 import TodayWorkoutView from './views/TodayWorkoutView.vue'
@@ -59,6 +60,12 @@ const recentHistory = ref<RecentSessionView[]>([])
 const recentHistoryLoaded = ref(false)
 // Stores usage and skipped-exercise analytics for the last thirty days.
 const usageAnalytics = ref<UsageAnalytics | null>(null)
+// Exposes the initial analytics request state so the statistics view can render its empty structure immediately.
+const loadingStatistics = ref(false)
+// Signals completed routine or import persistence only after repository writes and catalog refresh succeed.
+const routineSaveRevision = ref(0)
+// Signals completed group persistence only after the repository and catalog refresh succeed.
+const groupSaveRevision = ref(0)
 const selectedScopeKey = ref('')
 const selectedExerciseId = ref('')
 const loadingScope = ref(false)
@@ -73,19 +80,12 @@ let draftPersistenceTimer: ReturnType<typeof setTimeout> | null = null
 
 const { theme, toggleTheme } = useTheme()
 
-const totalRoutineCount = computed(
-  () =>
-    catalog.value.standaloneRoutines.length +
-    catalog.value.groups.reduce((sum, group) => sum + group.routines.length, 0),
-)
-
 // Schedules an opaque repository draft write after a semantic edit settles.
 function scheduleActiveDraftPersistence(draft: WorkoutSessionDraft): void {
   if (!props.repository) return
   if (draftPersistenceTimer) clearTimeout(draftPersistenceTimer)
-  const snapshot = structuredClone(draft)
   draftPersistenceTimer = setTimeout(() => {
-    void persistActiveSessionDraft(props.repository!, snapshot).catch(() => {
+    void persistActiveSessionDraft(props.repository!, draft).catch(() => {
       errorMessage.value = 'No se pudo guardar el avance local de la sesión.'
     })
   }, 450)
@@ -107,29 +107,34 @@ async function refreshCatalog(): Promise<void> {
 // Loads consistency context and initial indexed analytics when opening Statistics.
 async function refreshStatistics(): Promise<void> {
   if (!props.repository) return
-  const [context, usage] = await Promise.all([
-    loadStatisticsContext(props.repository),
-    loadUsageAnalytics(props.repository),
-  ])
-  statsContext.value = context
-  usageAnalytics.value = usage
+  loadingStatistics.value = true
+  try {
+    const [context, usage] = await Promise.all([
+      loadStatisticsContext(props.repository),
+      loadUsageAnalytics(props.repository),
+    ])
+    statsContext.value = context
+    usageAnalytics.value = usage
 
-  const nextScopeKey =
-    context.scopeOptions.find((item) => item.key === selectedScopeKey.value)?.key ??
-    context.scopeOptions[0]?.key ??
-    ''
-  selectedScopeKey.value = nextScopeKey
+    const nextScopeKey =
+      context.scopeOptions.find((item) => item.key === selectedScopeKey.value)?.key ??
+      context.scopeOptions[0]?.key ??
+      ''
+    selectedScopeKey.value = nextScopeKey
 
-  const nextExerciseId =
-    context.exerciseOptions.find((item) => item.id === selectedExerciseId.value)?.id ??
-    context.exerciseOptions[0]?.id ??
-    ''
-  selectedExerciseId.value = nextExerciseId
+    const nextExerciseId =
+      context.exerciseOptions.find((item) => item.id === selectedExerciseId.value)?.id ??
+      context.exerciseOptions[0]?.id ??
+      ''
+    selectedExerciseId.value = nextExerciseId
 
-  await Promise.all([
-    nextScopeKey ? handleSelectScope(nextScopeKey) : Promise.resolve(),
-    nextExerciseId ? handleSelectExercise(nextExerciseId) : Promise.resolve(),
-  ])
+    await Promise.all([
+      nextScopeKey ? handleSelectScope(nextScopeKey) : Promise.resolve(),
+      nextExerciseId ? handleSelectExercise(nextExerciseId) : Promise.resolve(),
+    ])
+  } finally {
+    loadingStatistics.value = false
+  }
 }
 
 // Queries only sessions and sets belonging to the selected routine or group scope.
@@ -174,23 +179,18 @@ async function handleSelectExercise(exerciseId: string): Promise<void> {
 async function navigateTo(page: AppPage): Promise<void> {
   activePage.value = page
   errorMessage.value = ''
-  if (page !== 'hoy') savedSessionMessage.value = ''
+  if (page !== 'inicio') savedSessionMessage.value = ''
 
-  if (page === 'hoy') {
+  if (page === 'historial') {
     try {
-      const tasks: Promise<unknown>[] = []
-      if (!catalogLoaded.value) tasks.push(refreshCatalog())
       if (props.repository && !recentHistoryLoaded.value) {
-        tasks.push(loadRecentSessionHistory(props.repository).then((history) => {
-          recentHistory.value = history
-          recentHistoryLoaded.value = true
-        }))
+        recentHistory.value = await loadRecentSessionHistory(props.repository)
+        recentHistoryLoaded.value = true
       }
-      await Promise.all(tasks)
     } catch {
       errorMessage.value = 'No se pudo cargar el historial reciente.'
     }
-  } else if (page === 'rutinas' && !catalogLoaded.value) {
+  } else if ((page === 'inicio' || page === 'rutinas') && !catalogLoaded.value) {
     try {
       await refreshCatalog()
     } catch {
@@ -222,6 +222,7 @@ async function handleSaveRoutine(draft: RoutineDraft): Promise<void> {
   await runMutation(async () => {
     await saveRoutine(props.repository!, draft)
     await refreshCatalog()
+    routineSaveRevision.value += 1
   }, 'No se pudo guardar la rutina.')
 }
 
@@ -243,6 +244,7 @@ async function handleSaveGroup(draft: RoutineGroupDraft): Promise<void> {
   await runMutation(async () => {
     await saveRoutineGroup(props.repository!, draft)
     await refreshCatalog()
+    groupSaveRevision.value += 1
   }, 'No se pudo guardar el grupo.')
 }
 
@@ -267,6 +269,7 @@ async function handleImportRoutines(
   await runMutation(async () => {
     await saveImportedRoutines(props.repository!, drafts, target)
     await refreshCatalog()
+    routineSaveRevision.value += 1
   }, 'No se pudieron importar las rutinas.')
 }
 
@@ -275,7 +278,7 @@ async function handleStartWorkout(routine: RoutineView): Promise<void> {
     savedSessionMessage.value = ''
     activeWorkoutDraft.value = await createSessionDraftFromRoutine(props.repository!, routine)
     scheduleActiveDraftPersistence(activeWorkoutDraft.value)
-    activePage.value = 'hoy'
+    activePage.value = 'inicio'
   }, 'No se pudo preparar la sesión de entrenamiento.')
 }
 
@@ -357,18 +360,14 @@ onBeforeUnmount(() => {
 
     <HomeView
       v-if="activePage === 'inicio'"
-      :active-draft="activeWorkoutDraft"
-      :routine-count="totalRoutineCount"
-      @navigate="navigateTo"
     />
 
     <TodayWorkoutView
-      v-else-if="activePage === 'hoy'"
+      v-if="activePage === 'inicio'"
       :catalog="catalog"
       :draft="activeWorkoutDraft"
       :busy="busy"
       :saved-message="savedSessionMessage"
-      :recent-history="recentHistory"
       @start-from-routine="handleStartWorkout"
       @update-draft="handleUpdateWorkoutDraft"
       @save-session="handleSaveSession"
@@ -376,10 +375,17 @@ onBeforeUnmount(() => {
       @go-to-routines="navigateTo('rutinas')"
     />
 
+    <HistoryView
+      v-else-if="activePage === 'historial'"
+      :sessions="recentHistory"
+    />
+
     <RoutinesView
       v-else-if="activePage === 'rutinas'"
       :catalog="catalog"
       :busy="busy"
+      :routine-save-revision="routineSaveRevision"
+      :group-save-revision="groupSaveRevision"
       @save-routine="handleSaveRoutine"
       @delete-routine="handleDeleteRoutine"
       @reorder-routine="handleReorderRoutine"
@@ -400,6 +406,7 @@ onBeforeUnmount(() => {
       :loading-scope="loadingScope"
       :loading-exercise="loadingExercise"
       :usage-analytics="usageAnalytics"
+      :loading="loadingStatistics"
       @select-scope="handleSelectScope"
       @select-exercise="handleSelectExercise"
     />

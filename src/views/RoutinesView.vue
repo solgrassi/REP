@@ -1,6 +1,6 @@
 <script setup lang="ts">
 // Routine management view supporting groups, standalone routines, delete confirmation, auto-focus, and search.
-import { computed, nextTick, ref } from 'vue'
+import { computed, nextTick, ref, watch } from 'vue'
 import ConfirmDialog from '../components/ConfirmDialog.vue'
 import RoutineEditorCard from '../components/RoutineEditorCard.vue'
 import RoutineImportPanel from '../components/RoutineImportPanel.vue'
@@ -21,6 +21,8 @@ type PendingDeleteAction =
 const props = defineProps<{
   catalog: RoutineCatalog
   busy: boolean
+  routineSaveRevision: number
+  groupSaveRevision: number
 }>()
 
 const emit = defineEmits<{
@@ -52,6 +54,21 @@ const groupError = ref('')
 
 const pendingDelete = ref<PendingDeleteAction | null>(null)
 
+// Closes routine and import editors only after the application confirms persistence and catalog reload.
+watch(() => props.routineSaveRevision, (revision, previousRevision) => {
+  if (revision === previousRevision) return
+  editorOpen.value = false
+  editingRoutine.value = null
+  importOpen.value = false
+})
+
+// Closes the group editor only after persistence and catalog refresh have both completed.
+watch(() => props.groupSaveRevision, (revision, previousRevision) => {
+  if (revision === previousRevision) return
+  groupEditorOpen.value = false
+  editingGroupId.value = undefined
+})
+
 // Filters groups and standalone routines in memory without issuing extra IndexedDB queries.
 const filteredCatalog = computed(() =>
   filterRoutineCatalog(props.catalog.groups, props.catalog.standaloneRoutines, searchQuery.value),
@@ -66,6 +83,7 @@ const totalRoutinesCount = computed(
 
 // Detects whether the chosen group order shifts an existing group upon saving.
 const displacedGroupName = computed<string | null>(() => {
+  if (!editingGroupId.value) return null
   const parsed = Number(groupOrderNumber.value)
   if (!Number.isInteger(parsed) || parsed < 1) return null
   return (
@@ -146,7 +164,7 @@ function submitGroup(): void {
     groupError.value = 'Ingresá un nombre para el grupo.'
     return
   }
-  if (!Number.isInteger(Number(groupOrderNumber.value)) || Number(groupOrderNumber.value) < 1) {
+  if (editingGroupId.value && (!Number.isInteger(Number(groupOrderNumber.value)) || Number(groupOrderNumber.value) < 1)) {
     groupError.value = 'El orden del grupo debe ser un entero positivo.'
     return
   }
@@ -154,9 +172,8 @@ function submitGroup(): void {
   emit('saveGroup', {
     id: editingGroupId.value,
     name: groupName.value,
-    orderNumber: Number(groupOrderNumber.value),
+    orderNumber: editingGroupId.value ? Number(groupOrderNumber.value) : undefined,
   })
-  groupEditorOpen.value = false
 }
 
 // Executes the confirmed soft deletion and closes any editor referencing the removed item.
@@ -182,13 +199,10 @@ function confirmPendingDelete(): void {
 
 function handleSaveRoutine(draft: RoutineDraft): void {
   emit('saveRoutine', draft)
-  editorOpen.value = false
-  editingRoutine.value = null
 }
 
 function handleImport(drafts: Array<Omit<RoutineDraft, 'groupId'>>, target: ImportRoutinesTarget): void {
   emit('importRoutines', drafts, target)
-  importOpen.value = false
 }
 </script>
 
@@ -229,15 +243,17 @@ function handleImport(drafts: Array<Omit<RoutineDraft, 'groupId'>>, target: Impo
     </div>
 
     <div class="editor-split">
-      <label class="field-label">
+      <label class="field-label" :class="{ 'full-width-field': !editingGroupId }">
         Nombre del grupo
         <input ref="groupNameInputRef" v-model="groupName" maxlength="80" placeholder="Ej. Tren Inferior" />
       </label>
-      <label class="field-label order-field">
+      <label v-if="editingGroupId" class="field-label order-field">
         Orden #
         <input v-model.number="groupOrderNumber" type="number" inputmode="numeric" min="1" max="9999" step="1" />
       </label>
     </div>
+
+    <p v-if="!editingGroupId" class="hint auto-group-order">Se agregará al final como grupo {{ groupOrderNumber }}. El orden se confirma al guardar.</p>
 
     <p v-if="displacedGroupName" class="inline-info" role="status">
       El orden {{ groupOrderNumber }} pertenece a «{{ displacedGroupName }}»: al guardar se desplazará automáticamente manteniendo numeración consecutiva.

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 // Primary mobile-first navigation bar with tactile controls and responsive wide-screen layout.
-export type AppPage = 'inicio' | 'hoy' | 'rutinas' | 'estadisticas'
+export type AppPage = 'inicio' | 'historial' | 'rutinas' | 'estadisticas'
 
 // Receives the active page identifier and an indicator for an active workout draft.
 defineProps<{
@@ -16,7 +16,7 @@ const emit = defineEmits<{
 // Defines fixed navigation destinations ordered ergonomically for thumb access.
 const navItems: ReadonlyArray<{ id: AppPage; label: string }> = [
   { id: 'inicio', label: 'Inicio' },
-  { id: 'hoy', label: 'Hoy' },
+  { id: 'historial', label: 'Historial' },
   { id: 'rutinas', label: 'Rutinas' },
   { id: 'estadisticas', label: 'Progreso' },
 ]
@@ -39,12 +39,9 @@ const navItems: ReadonlyArray<{ id: AppPage; label: string }> = [
           <path d="M3 10.5 12 3l9 7.5" />
           <path d="M5.5 9.5V20h13V9.5" />
         </svg>
-        <svg v-else-if="item.id === 'hoy'" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
-          <path d="M6.5 6.5v11" />
-          <path d="M17.5 6.5v11" />
-          <path d="M4 9v6" />
-          <path d="M20 9v6" />
-          <path d="M6.5 12h11" />
+        <svg v-else-if="item.id === 'historial'" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+          <circle cx="12" cy="12" r="9" />
+          <path d="M12 7v5l3 2" />
         </svg>
         <svg v-else-if="item.id === 'rutinas'" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
           <rect x="4" y="4" width="16" height="16" rx="3" />
@@ -58,7 +55,7 @@ const navItems: ReadonlyArray<{ id: AppPage; label: string }> = [
           <path d="M12 16V8" />
           <path d="M17 16v-6" />
         </svg>
-        <span v-if="item.id === 'hoy' && hasActiveWorkout" class="nav-badge" aria-hidden="true"></span>
+        <span v-if="item.id === 'inicio' && hasActiveWorkout" class="nav-badge" aria-hidden="true"></span>
       </span>
       <span class="nav-label">{{ item.label }}</span>
     </button>

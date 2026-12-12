@@ -16,6 +16,15 @@ import {
 import { InMemoryWorkoutRepository } from './in-memory-repository.ts'
 
 describe('routine-service', () => {
+  // Assigns newly created groups the next persisted order when the form omits an editable order value.
+  it('automatically appends groups when their order is not supplied', async () => {
+    const repo = new InMemoryWorkoutRepository()
+    const first = await saveRoutineGroup(repo, { name: 'Fuerza' })
+    const second = await saveRoutineGroup(repo, { name: 'Movilidad' })
+    assert.equal(first.orderNumber, 1)
+    assert.equal(second.orderNumber, 2)
+  })
+
   it('reajusta automáticamente posiciones ocupadas y compacta al eliminar rutinas sueltas', async () => {
     const repo = new InMemoryWorkoutRepository()
 

@@ -1,6 +1,7 @@
 // Tests full workout session logging flow and latest exercise reference lookups.
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
+import { reactive } from 'vue'
 import { getRoutineView, saveRoutine } from '../src/services/routine-service.ts'
 import {
   addSetToExerciseDraft,
@@ -153,7 +154,7 @@ describe('session-service', () => {
     const routineView = (await getRoutineView(repo, routine.id))!
     const draft = await createSessionDraftFromRoutine(repo, routineView)
     draft.exercises[0].sets[0] = { ...draft.exercises[0].sets[0], weight: 42.5, reps: 10, isDropSet: true }
-    await persistActiveSessionDraft(repo, draft)
+    await persistActiveSessionDraft(repo, reactive(draft))
 
     const restored = await restoreActiveSessionDraft(repo)
     assert.equal(restored?.draftId, draft.draftId)
