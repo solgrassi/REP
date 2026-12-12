@@ -14,10 +14,10 @@ const STORE_NAMES: StoreName[] = [
 const MAX_BACKUP_BYTES = 20 * 1024 * 1024
 const MAX_TEXT_LENGTH = 2_000
 
-// Exports all repository stores into a serializable v3 backup payload.
+// Exports all synchronized repository stores into a serializable v4 backup payload.
 export async function exportBackup(repository: WorkoutRepository): Promise<BackupFile> {
   const data = await repository.exportData()
-  return { format: 'rep-backup', version: 3, exportedAt: new Date().toISOString(), data }
+  return { format: 'rep-backup', version: 4, exportedAt: new Date().toISOString(), data }
 }
 
 // Parses and validates a JSON backup string and atomically replaces repository data.
@@ -42,7 +42,7 @@ export function parseBackup(fileText: string): BackupFile {
     throw new Error('The backup file is not valid JSON.')
   }
 
-  if (!isRecord(value) || value.format !== 'rep-backup' || ![1, 2, 3].includes(Number(value.version)) || !isTimestamp(value.exportedAt)) {
+  if (!isRecord(value) || value.format !== 'rep-backup' || ![1, 2, 3, 4].includes(Number(value.version)) || !isTimestamp(value.exportedAt)) {
     throw new Error('The backup format or version is not supported.')
   }
   if (!isRecord(value.data)) throw new Error('The backup data section is missing.')
@@ -50,8 +50,9 @@ export function parseBackup(fileText: string): BackupFile {
   const version = Number(value.version)
   if (version === 1 || version === 2) {
     upgradeLegacyBackupToV3(value.data, version)
-    value.version = 3
+    value.version = 4
   }
+  if (version === 3) value.version = 4
 
   for (const store of STORE_NAMES) {
     const rows = value.data[store]
@@ -305,7 +306,8 @@ function validateEntity(store: StoreName, value: unknown): value is EntityMap[St
         Number(value.reps) >= 1 &&
         optionalRating(value.rir) &&
         optionalRating(value.rpe) &&
-        text('notes')
+        text('notes') &&
+        (value.isDropSet === undefined || typeof value.isDropSet === 'boolean')
       )
   }
 }

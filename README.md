@@ -15,7 +15,8 @@ The current branch contains the initial application scaffold:
 - A `WorkoutRepository` contract and an IndexedDB implementation with versioned object stores and query indexes.
 - Routine templates supporting standalone single-day routines and ordered routine groups, with consecutive ordering, multi-block plain-text import, in-memory search, and soft deletion.
 - Today's workout session logging from any routine with per-set loads/reps, bulk set actions, and atomic persistence.
-- Scoped sports analytics covering weekly consistency, routine/group weekly volume, per-exercise progression, Epley/Brzycki 1RM estimates, and personal records.
+- Resumable session drafts persisted through the repository, a fifteen-day session history, and optional per-set drop-set markers excluded from base strength metrics.
+- Scoped sports analytics covering weekly consistency, routine/group weekly volume, exercise and routine frequency, skipped planned exercises, per-exercise progression, Epley/Brzycki 1RM estimates, and personal records.
 - Input validation helpers and versioned JSON backup parsing and import/export functions.
 - Automated unit test suite using Node's built-in test runner (`npm test`).
 - Vite PWA configuration for an installable shell and static asset caching.
@@ -83,13 +84,13 @@ src/
   views/        Application screens
 ```
 
-The main domain entities are routine groups, routines, exercises, routine exercises, workout sessions, session exercises, and set entries. Each includes a client-generated UUID and `createdAt`, `updatedAt`, `deletedAt`, and `syncStatus` metadata. Routines can belong to a group or remain standalone, with consecutive `orderNumber` values scoped per group or standalone list. Set entries also store the exercise ID and session start time to support indexed history and progress queries.
+The main domain entities are routine groups, routines, exercises, routine exercises, workout sessions, session exercises, and set entries. Each includes a client-generated UUID and `createdAt`, `updatedAt`, `deletedAt`, and `syncStatus` metadata. Routines can belong to a group or remain standalone, with consecutive `orderNumber` values scoped per group or standalone list. Set entries also store the exercise ID and session start time to support indexed history and progress queries. Resumable drafts use a separate local auxiliary store and are excluded from completed-session analytics and backups.
 
 The IndexedDB schema is versioned. Add future schema changes through an `onupgradeneeded` migration and increment `DATABASE_VERSION`; do not change an already released schema in place.
 
 ## Backups
 
-The backup module exports all workout stores to a JSON object with the format identifier `rep-backup` and version `3`. It accepts version `1` and `2` backups by upgrading legacy routines and training days into standalone routines or routine groups. Import validates the structure, identifiers, timestamps, text lengths, numeric ranges, and relationships before writing data. Files larger than 20 MB are rejected. The current implementation provides programmatic functions; a user-facing download and file-selection flow remains to be added.
+The backup module exports all synchronized workout stores to a JSON object with the format identifier `rep-backup` and version `4`. It accepts version `1`, `2`, and `3` backups by upgrading legacy routines and training days into standalone routines or routine groups. Import validates the structure, identifiers, timestamps, text lengths, numeric ranges, and relationships before writing data. Files larger than 20 MB are rejected. The current implementation provides programmatic functions; a user-facing download and file-selection flow remains to be added.
 
 ## License
 

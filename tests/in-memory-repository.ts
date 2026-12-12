@@ -1,6 +1,6 @@
 // Implements WorkoutRepository in memory to execute unit tests isolated from IndexedDB.
 import type { EntityMap, SessionExercise, SetEntry, StoreName, WorkoutSession } from '../src/domain/entities.ts'
-import type { SoftDeleteTarget, WorkoutRepository } from '../src/storage/workout-repository.ts'
+import type { ActiveSessionDraftRecord, SoftDeleteTarget, WorkoutRepository } from '../src/storage/workout-repository.ts'
 
 // Simulates local storage while honoring deletedAt filtering and secondary indexes used by services.
 export class InMemoryWorkoutRepository implements WorkoutRepository {
@@ -16,6 +16,22 @@ export class InMemoryWorkoutRepository implements WorkoutRepository {
 
   public getAllCalls = 0
   public getByIndexCalls = 0
+  private activeDraft: ActiveSessionDraftRecord | undefined
+
+  // Stores the single serialized draft outside completed workout records.
+  async saveActiveSessionDraft(record: ActiveSessionDraftRecord): Promise<void> {
+    this.activeDraft = structuredClone(record)
+  }
+
+  // Returns the current resumable draft without scanning entity maps.
+  async getActiveSessionDraft(): Promise<ActiveSessionDraftRecord | undefined> {
+    return this.activeDraft ? structuredClone(this.activeDraft) : undefined
+  }
+
+  // Clears the current resumable draft when its identifier matches.
+  async clearActiveSessionDraft(id: string): Promise<void> {
+    if (this.activeDraft?.id === id) this.activeDraft = undefined
+  }
 
   async get<K extends StoreName>(store: K, id: string): Promise<EntityMap[K] | undefined> {
     const entry = this.stores[store].get(id)
@@ -43,6 +59,11 @@ export class InMemoryWorkoutRepository implements WorkoutRepository {
       return record[index] === key
     })
     return filtered.map((entry) => structuredClone(entry))
+  }
+
+  // Filters sessions by ISO timestamp bounds to model the startedAt index query.
+  async getSessionsBetween(startedAt: string, endedAt: string): Promise<EntityMap['sessions'][]> {
+    return (await this.getAll('sessions')).filter((session) => session.startedAt >= startedAt && session.startedAt <= endedAt)
   }
 
   async save<K extends StoreName>(store: K, entity: EntityMap[K]): Promise<void> {

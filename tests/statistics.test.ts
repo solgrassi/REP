@@ -15,6 +15,13 @@ import {
 } from '../src/domain/statistics.ts'
 
 describe('statistics', () => {
+  // Keeps drop-set work out of base training volume calculations.
+  it('excludes marked drop sets from base volume', () => {
+    assert.equal(calculateVolume([
+      { weight: 80, reps: 8, isDropSet: false },
+      { weight: 40, reps: 12, isDropSet: true },
+    ]), 640)
+  })
   it('estima 1RM mediante Epley y Brzycki de forma estable', () => {
     assert.equal(estimateOneRepMax(100, 1, 'epley'), 100)
     assert.equal(estimateOneRepMax(100, 1, 'brzycki'), 100)

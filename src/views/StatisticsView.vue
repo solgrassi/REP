@@ -8,6 +8,7 @@ import {
   type ScopedRoutineAnalytics,
   type StatisticsContext,
 } from '../services/statistics-service.ts'
+import type { UsageAnalytics } from '../services/session-history-service.ts'
 
 const props = defineProps<{
   context: StatisticsContext | null
@@ -17,6 +18,7 @@ const props = defineProps<{
   selectedExerciseId: string
   loadingScope: boolean
   loadingExercise: boolean
+  usageAnalytics: UsageAnalytics | null
 }>()
 
 const emit = defineEmits<{
@@ -134,6 +136,16 @@ const maxScopedWeeklyVolume = computed(() =>
     </div>
 
     <template v-if="context">
+      <!-- Summarizes real routine and exercise frequency and inferred skipped template exercises. -->
+      <article v-if="usageAnalytics" class="chart-card usage-analytics">
+        <div class="editor-title"><div><p class="eyebrow">USO REAL · ÚLTIMOS 30 DÍAS</p><h3>Frecuencia y ejercicios salteados</h3></div><span class="volume-pill">{{ usageAnalytics.periodSessionCount }} sesiones</span></div>
+        <div class="usage-columns">
+          <section><p class="eyebrow">EJERCICIOS MÁS ENTRENADOS</p><ol v-if="usageAnalytics.exerciseFrequency.length" class="usage-list"><li v-for="item in usageAnalytics.exerciseFrequency" :key="item.id"><span>{{ item.name }}</span><strong>{{ item.count }}×</strong></li></ol><p v-else class="hint">Aún no hay ejercicios registrados.</p></section>
+          <section><p class="eyebrow">RUTINAS MÁS USADAS</p><ol v-if="usageAnalytics.routineFrequency.length" class="usage-list"><li v-for="item in usageAnalytics.routineFrequency" :key="item.id"><span>{{ item.name }}</span><strong>{{ item.count }}×</strong></li></ol><p v-else class="hint">Aún no hay rutinas entrenadas.</p></section>
+          <section><p class="eyebrow">EJERCICIOS SALTEADOS</p><ol v-if="usageAnalytics.skippedExercises.length" class="usage-list"><li v-for="item in usageAnalytics.skippedExercises" :key="item.id"><span>{{ item.name }}</span><strong>{{ item.count }}×</strong></li></ol><p v-else class="hint">No hay ejercicios salteados detectados.</p></section>
+          <section><p class="eyebrow">RUTINAS INCOMPLETAS</p><ol v-if="usageAnalytics.skippedRoutines.length" class="usage-list"><li v-for="item in usageAnalytics.skippedRoutines" :key="item.id"><span>{{ item.name }}</span><strong>{{ item.count }}×</strong></li></ol><p v-else class="hint">No hay sesiones incompletas detectadas.</p></section>
+        </div>
+      </article>
       <!-- Section 1: Training frequency and weekly consistency -->
       <article class="chart-card">
         <div class="editor-title">

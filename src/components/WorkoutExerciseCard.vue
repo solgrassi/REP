@@ -1,6 +1,6 @@
 <script setup lang="ts">
 // Isolated per-exercise card for logging sets, rest intervals with completion alert, and bulk actions.
-import { computed, onUnmounted, ref } from 'vue'
+import { computed, onUnmounted, ref, watch } from 'vue'
 import {
   addSetToExerciseDraft,
   applyExerciseBulkWeight,
@@ -8,6 +8,7 @@ import {
   removeSetFromExerciseDraft,
   type WorkoutExerciseDraft,
 } from '../services/session-service.ts'
+import { parseLocalizedDecimal } from '../security/input-validation.ts'
 
 const props = defineProps<{
   exercise: WorkoutExerciseDraft
@@ -24,6 +25,8 @@ const restTargetSeconds = ref(0)
 const remainingRestSeconds = ref(0)
 const elapsedRestSeconds = ref(0)
 const restCompletedSeconds = ref<number | null>(null)
+// Retains the exact localized decimal string while the parent receives parsed numeric values.
+const weightTextById = ref<Record<string, string>>({})
 let restIntervalId: ReturnType<typeof setInterval> | null = null
 
 // Formats a duration in seconds as MM:SS or Xs.
@@ -147,8 +150,10 @@ function updateRestSeconds(rawValue: string): void {
 
 // Updates a single set numeric field by producing an immutable exercise draft copy.
 function updateSetField(localId: string, field: 'weight' | 'reps', rawValue: string): void {
+  if (field === 'weight') weightTextById.value[localId] = rawValue
   const trimmed = rawValue.trim()
-  const parsed = trimmed === '' ? null : Number(trimmed)
+  if (field === 'weight' && /[,.]$/.test(trimmed)) return
+  const parsed = field === 'weight' ? parseLocalizedDecimal(trimmed) : trimmed === '' ? null : Number(trimmed)
   const nextValue = parsed !== null && Number.isFinite(parsed) ? parsed : null
 
   emit('update', {
@@ -156,6 +161,32 @@ function updateSetField(localId: string, field: 'weight' | 'reps', rawValue: str
     sets: props.exercise.sets.map((set) => (set.localId === localId ? { ...set, [field]: nextValue } : set)),
   })
 }
+
+// Commits a valid localized decimal and formats the visible field from its numeric value.
+function normalizeWeightOnBlur(localId: string): void {
+  const set = props.exercise.sets.find((item) => item.localId === localId)
+  if (!set) return
+  weightTextById.value[localId] = set.weight === null ? '' : String(set.weight)
+}
+
+// Toggles the drop-set marker without affecting sibling set data.
+function toggleDropSet(localId: string): void {
+  emit('update', {
+    ...props.exercise,
+    sets: props.exercise.sets.map((set) => set.localId === localId ? { ...set, isDropSet: !set.isDropSet } : set),
+  })
+}
+
+// Synchronizes visible weight strings after external bulk edits while preserving active typing.
+watch(() => props.exercise.sets, (sets) => {
+  for (const set of sets) {
+    const current = weightTextById.value[set.localId]
+    const parsed = current ? parseLocalizedDecimal(current) : null
+    if (current === undefined || parsed !== set.weight) {
+      weightTextById.value[set.localId] = set.weight === null ? '' : String(set.weight)
+    }
+  }
+}, { immediate: true })
 
 // Appends a new set row to the current exercise.
 function handleAddSet(): void {
@@ -197,7 +228,7 @@ function handleCopyFirstSet(): void {
       <label class="rest-field-inline">
         <span>Descanso (seg)</span>
         <input
-          type="number"
+          type="text"
           inputmode="numeric"
           min="0"
           max="3600"
@@ -281,6 +312,7 @@ function handleCopyFirstSet(): void {
         <span>Serie</span>
         <span>Peso (kg)</span>
         <span>Reps</span>
+        <span>Tipo</span>
         <span></span>
       </div>
 
@@ -293,9 +325,10 @@ function handleCopyFirstSet(): void {
           max="10000"
           step="0.5"
           placeholder="0"
-          :value="setEntry.weight ?? ''"
+          :value="weightTextById[setEntry.localId] ?? (setEntry.weight ?? '')"
           :aria-label="`Peso serie ${setEntry.setNumber} de ${exercise.exerciseName}`"
           @input="updateSetField(setEntry.localId, 'weight', ($event.target as HTMLInputElement).value)"
+          @blur="normalizeWeightOnBlur(setEntry.localId)"
         />
         <input
           type="number"
@@ -308,6 +341,14 @@ function handleCopyFirstSet(): void {
           :aria-label="`Repeticiones serie ${setEntry.setNumber} de ${exercise.exerciseName}`"
           @input="updateSetField(setEntry.localId, 'reps', ($event.target as HTMLInputElement).value)"
         />
+        <button
+          type="button"
+          class="drop-set-toggle"
+          :class="{ selected: setEntry.isDropSet }"
+          :aria-pressed="Boolean(setEntry.isDropSet)"
+          :aria-label="setEntry.isDropSet ? `Quitar drop set de la serie ${setEntry.setNumber}` : `Marcar serie ${setEntry.setNumber} como drop set`"
+          @click="toggleDropSet(setEntry.localId)"
+        >{{ setEntry.isDropSet ? 'Drop' : '＋' }}</button>
         <button
           type="button"
           class="mini-button danger"

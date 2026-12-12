@@ -1,12 +1,13 @@
-// Tests v3 backup export/validation and v2 backup migration into the grouped/standalone schema.
+// Tests v4 backup export/validation and v2 backup migration into the grouped/standalone schema.
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
 import { saveRoutine, saveRoutineGroup } from '../src/services/routine-service.ts'
 import { exportBackup, importBackup, parseBackup, serializeBackup } from '../src/storage/backup.ts'
 import { InMemoryWorkoutRepository } from './in-memory-repository.ts'
 
-describe('backup v3 y migración v2', () => {
-  it('exporta e importa respaldos v3 preservando grupos, rutinas sueltas y órdenes', async () => {
+describe('backup v4 y migración v2', () => {
+  // Preserves grouped and standalone routine order when exporting and re-importing the current backup schema.
+  it('exports and imports v4 backups while preserving groups, standalone routines, and ordering', async () => {
     const sourceRepo = new InMemoryWorkoutRepository()
     const group = await saveRoutineGroup(sourceRepo, { name: 'Tren Inferior', orderNumber: 1 })
     await saveRoutine(sourceRepo, {
@@ -23,7 +24,7 @@ describe('backup v3 y migración v2', () => {
     })
 
     const backup = await exportBackup(sourceRepo)
-    assert.equal(backup.version, 3)
+    assert.equal(backup.version, 4)
 
     const targetRepo = new InMemoryWorkoutRepository()
     await importBackup(targetRepo, serializeBackup(backup))
@@ -34,7 +35,8 @@ describe('backup v3 y migración v2', () => {
     assert.equal(importedRoutines.length, 2)
   })
 
-  it('migra respaldos v2 con routineDays múltiples a grupo + rutinas ordenadas', () => {
+  // Converts a legacy multi-day routine into a group and ordered single-day routines.
+  it('upgrades v2 backups with multiple routineDays into an ordered group', () => {
     const rId = crypto.randomUUID()
     const d1Id = crypto.randomUUID()
     const d2Id = crypto.randomUUID()
@@ -65,7 +67,7 @@ describe('backup v3 y migración v2', () => {
     })
 
     const upgraded = parseBackup(legacyV2)
-    assert.equal(upgraded.version, 3)
+    assert.equal(upgraded.version, 4)
     assert.equal(upgraded.data.routineGroups.length, 1)
     assert.equal(upgraded.data.routineGroups[0].name, 'Torso / Pierna')
     assert.equal(upgraded.data.routines.length, 2)

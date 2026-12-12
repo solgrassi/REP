@@ -112,18 +112,19 @@ export function computeSessionDurationSeconds(startedAt: string, completedAt: st
 }
 
 // Computes total training volume (weight * reps) across a list of sets.
-export function calculateVolume(sets: readonly Pick<SetEntry, 'weight' | 'reps'>[]): number {
-  return sets.reduce((total, set) => total + set.weight * set.reps, 0)
+export function calculateVolume(sets: readonly Pick<SetEntry, 'weight' | 'reps' | 'isDropSet'>[]): number {
+  return sets.reduce((total, set) => total + (set.isDropSet ? 0 : set.weight * set.reps), 0)
 }
 
 // Aggregates total volume per session identifier using a sessionExercise-to-session map.
 export function calculateSessionVolumes(
-  sets: readonly Pick<SetEntry, 'sessionExerciseId' | 'weight' | 'reps'>[],
+  sets: readonly Pick<SetEntry, 'sessionExerciseId' | 'weight' | 'reps' | 'isDropSet'>[],
   sessionExerciseToSession: ReadonlyMap<string, string>,
 ): SessionVolume[] {
   const totals = new Map<string, number>()
 
   for (const set of sets) {
+    if (set.isDropSet) continue
     const sessionId = sessionExerciseToSession.get(set.sessionExerciseId)
     if (!sessionId) continue
     totals.set(sessionId, (totals.get(sessionId) ?? 0) + set.weight * set.reps)
@@ -151,12 +152,13 @@ export function estimateOneRepMax(
 
 // Summarizes maximum weight and estimated 1RM per date for a set collection.
 export function calculateExerciseProgress(
-  sets: readonly Pick<SetEntry, 'startedAt' | 'weight' | 'reps'>[],
+  sets: readonly Pick<SetEntry, 'startedAt' | 'weight' | 'reps' | 'isDropSet'>[],
   formula: OneRepMaxFormula = 'epley',
 ): ExerciseProgress[] {
   const days = new Map<string, { maxWeight: number; estimatedOneRepMax: number }>()
 
   for (const set of sets) {
+    if (set.isDropSet) continue
     const date = set.startedAt.slice(0, 10)
     const progress = days.get(date) ?? { maxWeight: 0, estimatedOneRepMax: 0 }
     progress.maxWeight = Math.max(progress.maxWeight, set.weight)
@@ -169,7 +171,7 @@ export function calculateExerciseProgress(
 
 // Identifies set identifiers that established a new historical weight or estimated 1RM record.
 export function findPersonalRecords(
-  sets: readonly Pick<SetEntry, 'id' | 'startedAt' | 'weight' | 'reps'>[],
+  sets: readonly Pick<SetEntry, 'id' | 'startedAt' | 'weight' | 'reps' | 'isDropSet'>[],
   formula: OneRepMaxFormula = 'epley',
 ): Set<string> {
   const records = new Set<string>()
@@ -177,6 +179,7 @@ export function findPersonalRecords(
   let maxEstimatedOneRepMax = -Infinity
 
   for (const set of [...sets].sort((a, b) => a.startedAt.localeCompare(b.startedAt))) {
+    if (set.isDropSet) continue
     const estimatedOneRepMax = estimateOneRepMax(set.weight, set.reps, formula)
     if (set.weight > maxWeight) {
       records.add(set.id)
@@ -193,7 +196,7 @@ export function findPersonalRecords(
 
 // Analyzes chronological progression for an exercise with prior-session deltas and PR detection.
 export function analyzeExerciseProgression(
-  sets: readonly Pick<SetEntry, 'sessionExerciseId' | 'startedAt' | 'setNumber' | 'weight' | 'reps'>[],
+  sets: readonly Pick<SetEntry, 'sessionExerciseId' | 'startedAt' | 'setNumber' | 'weight' | 'reps' | 'isDropSet'>[],
   sessionContextBySessionExercise: ReadonlyMap<
     string,
     {
@@ -220,6 +223,7 @@ export function analyzeExerciseProgression(
 
   const buckets = new Map<string, GroupedBucket>()
   for (const set of sets) {
+    if (set.isDropSet) continue
     const context = sessionContextBySessionExercise.get(set.sessionExerciseId)
     const sessionKey = context?.sessionId ?? `${set.startedAt}::${set.sessionExerciseId}`
     const existing = buckets.get(sessionKey)

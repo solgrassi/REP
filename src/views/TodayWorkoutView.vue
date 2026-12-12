@@ -6,12 +6,14 @@ import SessionElapsedTimer from '../components/SessionElapsedTimer.vue'
 import WorkoutExerciseCard from '../components/WorkoutExerciseCard.vue'
 import type { RoutineCatalog, RoutineView } from '../services/routine-service.ts'
 import type { WorkoutExerciseDraft, WorkoutSessionDraft } from '../services/session-service.ts'
+import type { RecentSessionView } from '../services/session-history-service.ts'
 
 const props = defineProps<{
   catalog: RoutineCatalog
   draft: WorkoutSessionDraft | null
   busy: boolean
   savedMessage: string
+  recentHistory: RecentSessionView[]
 }>()
 
 const emit = defineEmits<{
@@ -30,7 +32,7 @@ const completedSetsCount = computed(() => {
   let count = 0
   for (const exercise of props.draft.exercises) {
     for (const setEntry of exercise.sets) {
-      if (setEntry.weight !== null && setEntry.reps !== null && setEntry.weight >= 0 && setEntry.reps >= 1) {
+      if (!setEntry.isDropSet && setEntry.weight !== null && setEntry.reps !== null && setEntry.weight >= 0 && setEntry.reps >= 1) {
         count += 1
       }
     }
@@ -44,7 +46,7 @@ const totalSessionVolume = computed(() => {
   let total = 0
   for (const exercise of props.draft.exercises) {
     for (const setEntry of exercise.sets) {
-      if (setEntry.weight !== null && setEntry.reps !== null && setEntry.weight >= 0 && setEntry.reps >= 1) {
+      if (!setEntry.isDropSet && setEntry.weight !== null && setEntry.reps !== null && setEntry.weight >= 0 && setEntry.reps >= 1) {
         total += setEntry.weight * setEntry.reps
       }
     }
@@ -76,6 +78,11 @@ function handleNotesInput(event: Event): void {
 function confirmDiscard(): void {
   confirmDiscardOpen.value = false
   emit('discardSession')
+}
+
+// Formats an ISO timestamp using the device locale for recent history labels.
+function formatSessionDate(value: string): string {
+  return new Intl.DateTimeFormat('es-AR', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' }).format(new Date(value))
 }
 </script>
 
@@ -182,6 +189,17 @@ function confirmDiscard(): void {
       <button class="secondary-button" type="button" @click="emit('goToRoutines')">Ir a Rutinas</button>
     </div>
   </template>
+
+  <section class="session-history" aria-labelledby="session-history-title">
+    <div class="section-heading routine-heading"><div><p class="eyebrow">ÚLTIMOS 15 DÍAS</p><h2 id="session-history-title">Historial</h2></div></div>
+    <ul v-if="recentHistory.length" class="recent-sessions-list">
+      <li v-for="session in recentHistory" :key="session.id" class="recent-session-row">
+        <div><strong>{{ session.routineName }}</strong><span>{{ formatSessionDate(session.startedAt) }} · {{ session.exerciseCount }} ejercicios · {{ session.setCount }} series</span></div>
+        <span class="delta-pill delta-neutral">{{ Math.round(session.volume).toLocaleString('es-AR') }} kg×reps</span>
+      </li>
+    </ul>
+    <div v-else class="chart-empty"><p>No hay sesiones en los últimos 15 días.</p></div>
+  </section>
 
   <ConfirmDialog
     :open="confirmDiscardOpen"

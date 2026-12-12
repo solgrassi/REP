@@ -25,6 +25,8 @@ export interface WorkoutSetDraft {
   rir: number | null
   rpe: number | null
   notes: string | null
+  // Marks an optional drop-set technique without changing ordinary set defaults.
+  isDropSet?: boolean
 }
 
 // Represents an exercise in the active session along with its summarized historical reference and editable sets.
@@ -44,6 +46,8 @@ export interface WorkoutExerciseDraft {
 
 // Represents the complete in-memory draft for today's workout session before persistence.
 export interface WorkoutSessionDraft {
+  // Identifies the resumable client-side draft independently from completed session records.
+  draftId: string
   routineId: string | null
   routineName: string
   startedAt: string
@@ -94,12 +98,36 @@ export async function createSessionDraftFromRoutine(
   })
 
   return {
+    draftId: crypto.randomUUID(),
     routineId: routine.id,
     routineName: routine.name,
     startedAt: now.toISOString(),
     notes: '',
     exercises,
   }
+}
+
+// Serializes an active workout draft through the repository's dedicated resumable-draft boundary.
+export async function persistActiveSessionDraft(repository: WorkoutRepository, draft: WorkoutSessionDraft): Promise<void> {
+  await repository.saveActiveSessionDraft({ id: draft.draftId, payload: JSON.stringify(draft) })
+}
+
+// Restores the last locally saved draft while rejecting malformed or incompatible payloads.
+export async function restoreActiveSessionDraft(repository: WorkoutRepository): Promise<WorkoutSessionDraft | null> {
+  const record = await repository.getActiveSessionDraft()
+  if (!record) return null
+  try {
+    const draft = JSON.parse(record.payload) as WorkoutSessionDraft
+    if (draft.draftId !== record.id || !Array.isArray(draft.exercises) || !Number.isFinite(Date.parse(draft.startedAt))) return null
+    return draft
+  } catch {
+    return null
+  }
+}
+
+// Removes a stored active draft only after the matching workout has completed or been discarded.
+export async function clearActiveSessionDraft(repository: WorkoutRepository, draftId: string): Promise<void> {
+  await repository.clearActiveSessionDraft(draftId)
 }
 
 // Appends a new set to an exercise draft, prefilling values from the previous set when available.
@@ -178,7 +206,7 @@ export async function saveWorkoutSession(
   const sets: SetEntry[] = []
 
   for (const exerciseDraft of draft.exercises) {
-    const completedSets: Array<{ weight: number; reps: number; rir: number | null; rpe: number | null; notes: string | null }> = []
+    const completedSets: Array<{ weight: number; reps: number; rir: number | null; rpe: number | null; notes: string | null; isDropSet: boolean }> = []
 
     exerciseDraft.sets.forEach((setDraft, setIndex) => {
       // Untouched empty set rows are skipped so partial workouts can be saved cleanly.
@@ -196,6 +224,7 @@ export async function saveWorkoutSession(
         rir: setDraft.rir,
         rpe: setDraft.rpe,
         notes: setDraft.notes ? normalizeText(setDraft.notes, 200) || null : null,
+        isDropSet: setDraft.isDropSet ?? false,
       })
     })
 
@@ -236,6 +265,7 @@ export async function saveWorkoutSession(
         rir: validSet.rir,
         rpe: validSet.rpe,
         notes: validSet.notes,
+        isDropSet: validSet.isDropSet ?? false,
       })
     })
   }

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 // Coordinates view navigation, lazy indexed data loading, and active workout workflow state.
-import { computed, onMounted, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import AppNavigation, { type AppPage } from './components/AppNavigation.vue'
 import { computeSessionDurationSeconds } from './domain/statistics.ts'
 import { useTheme } from './composables/useTheme.ts'
@@ -22,6 +22,9 @@ import {
 } from './services/routine-service.ts'
 import {
   createSessionDraftFromRoutine,
+  clearActiveSessionDraft,
+  persistActiveSessionDraft,
+  restoreActiveSessionDraft,
   saveWorkoutSession,
   type WorkoutSessionDraft,
 } from './services/session-service.ts'
@@ -34,6 +37,7 @@ import {
   type StatisticsContext,
 } from './services/statistics-service.ts'
 import type { WorkoutRepository } from './storage/workout-repository.ts'
+import { loadRecentSessionHistory, loadUsageAnalytics, type RecentSessionView, type UsageAnalytics } from './services/session-history-service.ts'
 import HomeView from './views/HomeView.vue'
 import RoutinesView from './views/RoutinesView.vue'
 import StatisticsView from './views/StatisticsView.vue'
@@ -49,6 +53,12 @@ const catalogLoaded = ref(false)
 const statsContext = ref<StatisticsContext | null>(null)
 const scopedAnalytics = ref<ScopedRoutineAnalytics | null>(null)
 const exerciseCache = ref<ExerciseAnalyticsCache | null>(null)
+// Caches the latest bounded session history while the workout view remains open.
+const recentHistory = ref<RecentSessionView[]>([])
+// Tracks whether the bounded session history has already been loaded during this application lifetime.
+const recentHistoryLoaded = ref(false)
+// Stores usage and skipped-exercise analytics for the last thirty days.
+const usageAnalytics = ref<UsageAnalytics | null>(null)
 const selectedScopeKey = ref('')
 const selectedExerciseId = ref('')
 const loadingScope = ref(false)
@@ -58,6 +68,8 @@ const activeWorkoutDraft = ref<WorkoutSessionDraft | null>(null)
 const savedSessionMessage = ref('')
 const errorMessage = ref('')
 const busy = ref(false)
+// Debounces local draft writes so rapid input changes produce a small number of IndexedDB transactions.
+let draftPersistenceTimer: ReturnType<typeof setTimeout> | null = null
 
 const { theme, toggleTheme } = useTheme()
 
@@ -66,6 +78,24 @@ const totalRoutineCount = computed(
     catalog.value.standaloneRoutines.length +
     catalog.value.groups.reduce((sum, group) => sum + group.routines.length, 0),
 )
+
+// Schedules an opaque repository draft write after a semantic edit settles.
+function scheduleActiveDraftPersistence(draft: WorkoutSessionDraft): void {
+  if (!props.repository) return
+  if (draftPersistenceTimer) clearTimeout(draftPersistenceTimer)
+  const snapshot = structuredClone(draft)
+  draftPersistenceTimer = setTimeout(() => {
+    void persistActiveSessionDraft(props.repository!, snapshot).catch(() => {
+      errorMessage.value = 'No se pudo guardar el avance local de la sesión.'
+    })
+  }, 450)
+}
+
+// Updates the reactive session snapshot and schedules its debounced local persistence.
+function handleUpdateWorkoutDraft(updated: WorkoutSessionDraft): void {
+  activeWorkoutDraft.value = updated
+  scheduleActiveDraftPersistence(updated)
+}
 
 // Loads the ordered group and routine catalog from the repository.
 async function refreshCatalog(): Promise<void> {
@@ -77,8 +107,12 @@ async function refreshCatalog(): Promise<void> {
 // Loads consistency context and initial indexed analytics when opening Statistics.
 async function refreshStatistics(): Promise<void> {
   if (!props.repository) return
-  const context = await loadStatisticsContext(props.repository)
+  const [context, usage] = await Promise.all([
+    loadStatisticsContext(props.repository),
+    loadUsageAnalytics(props.repository),
+  ])
   statsContext.value = context
+  usageAnalytics.value = usage
 
   const nextScopeKey =
     context.scopeOptions.find((item) => item.key === selectedScopeKey.value)?.key ??
@@ -142,7 +176,21 @@ async function navigateTo(page: AppPage): Promise<void> {
   errorMessage.value = ''
   if (page !== 'hoy') savedSessionMessage.value = ''
 
-  if ((page === 'rutinas' || page === 'hoy') && !catalogLoaded.value) {
+  if (page === 'hoy') {
+    try {
+      const tasks: Promise<unknown>[] = []
+      if (!catalogLoaded.value) tasks.push(refreshCatalog())
+      if (props.repository && !recentHistoryLoaded.value) {
+        tasks.push(loadRecentSessionHistory(props.repository).then((history) => {
+          recentHistory.value = history
+          recentHistoryLoaded.value = true
+        }))
+      }
+      await Promise.all(tasks)
+    } catch {
+      errorMessage.value = 'No se pudo cargar el historial reciente.'
+    }
+  } else if (page === 'rutinas' && !catalogLoaded.value) {
     try {
       await refreshCatalog()
     } catch {
@@ -226,6 +274,7 @@ async function handleStartWorkout(routine: RoutineView): Promise<void> {
   await runMutation(async () => {
     savedSessionMessage.value = ''
     activeWorkoutDraft.value = await createSessionDraftFromRoutine(props.repository!, routine)
+    scheduleActiveDraftPersistence(activeWorkoutDraft.value)
     activePage.value = 'hoy'
   }, 'No se pudo preparar la sesión de entrenamiento.')
 }
@@ -242,12 +291,24 @@ async function handleSaveSession(): Promise<void> {
           ? ` (${durationSeconds}s)`
           : ` (${Math.round(durationSeconds / 60)} min)`
         : ''
+    if (draftPersistenceTimer) clearTimeout(draftPersistenceTimer)
+    await clearActiveSessionDraft(props.repository!, activeWorkoutDraft.value!.draftId)
     activeWorkoutDraft.value = null
+    try {
+      recentHistory.value = await loadRecentSessionHistory(props.repository!)
+      recentHistoryLoaded.value = true
+    } catch {
+      // A history refresh failure does not invalidate the already completed atomic session write.
+    }
     savedSessionMessage.value = `Entrenamiento "${routineName}" guardado en el dispositivo${durationSuffix}.`
   }, 'No se pudo guardar la sesión de entrenamiento.')
 }
 
 function handleDiscardSession(): void {
+  if (draftPersistenceTimer) clearTimeout(draftPersistenceTimer)
+  if (props.repository && activeWorkoutDraft.value) {
+    void clearActiveSessionDraft(props.repository, activeWorkoutDraft.value.draftId)
+  }
   activeWorkoutDraft.value = null
   errorMessage.value = ''
 }
@@ -255,10 +316,19 @@ function handleDiscardSession(): void {
 onMounted(async () => {
   try {
     if (!props.repository) throw new Error('Repository unavailable.')
-    await refreshCatalog()
+    const [draft] = await Promise.all([
+      restoreActiveSessionDraft(props.repository),
+      refreshCatalog(),
+    ])
+    activeWorkoutDraft.value = draft
   } catch {
     errorMessage.value = 'No se pudo abrir el almacenamiento local de este dispositivo.'
   }
+})
+
+// Cancels pending debounce timers when the application root is removed.
+onBeforeUnmount(() => {
+  if (draftPersistenceTimer) clearTimeout(draftPersistenceTimer)
 })
 </script>
 
@@ -298,8 +368,9 @@ onMounted(async () => {
       :draft="activeWorkoutDraft"
       :busy="busy"
       :saved-message="savedSessionMessage"
+      :recent-history="recentHistory"
       @start-from-routine="handleStartWorkout"
-      @update-draft="(updated) => (activeWorkoutDraft = updated)"
+      @update-draft="handleUpdateWorkoutDraft"
       @save-session="handleSaveSession"
       @discard-session="handleDiscardSession"
       @go-to-routines="navigateTo('rutinas')"
@@ -328,6 +399,7 @@ onMounted(async () => {
       :selected-exercise-id="selectedExerciseId"
       :loading-scope="loadingScope"
       :loading-exercise="loadingExercise"
+      :usage-analytics="usageAnalytics"
       @select-scope="handleSelectScope"
       @select-exercise="handleSelectExercise"
     />

@@ -1,9 +1,9 @@
 // Persists workout entities in IndexedDB and owns the versioned local database schema and migrations.
 import type { EntityMap, SessionExercise, SetEntry, StoreName, WorkoutSession } from '../domain/entities.ts'
-import type { SoftDeleteTarget, WorkoutRepository } from './workout-repository.ts'
+import type { ActiveSessionDraftRecord, SoftDeleteTarget, WorkoutRepository } from './workout-repository.ts'
 
 const DATABASE_NAME = 'rep-workouts'
-const DATABASE_VERSION = 3
+const DATABASE_VERSION = 4
 
 const STORE_NAMES: StoreName[] = [
   'routineGroups',
@@ -110,6 +110,11 @@ export class IndexedDbWorkoutRepository implements WorkoutRepository {
         createIndex(sets, 'sessionExerciseSetNumber', ['sessionExerciseId', 'setNumber'])
         createIndex(sets, 'deletedAt', 'deletedAt')
 
+        // Stores one resumable draft separately so incomplete work never enters completed analytics.
+        if (!db.objectStoreNames.contains('activeSessionDraft')) {
+          db.createObjectStore('activeSessionDraft', { keyPath: 'slot' })
+        }
+
         // Migrates legacy schemas (< v3) using sortOrder or routineDays to the flat/grouped v3 model.
         if (event.oldVersion > 0 && event.oldVersion < 3) {
           migrateLegacyRoutinesToV3(db, transaction, routineGroups, routines, routineExercises)
@@ -143,6 +148,12 @@ export class IndexedDbWorkoutRepository implements WorkoutRepository {
   ): Promise<EntityMap[K][]> {
     const entries = await this.request(store, (objectStore) => objectStore.index(index).getAll(key))
     return entries.filter((entry) => entry.deletedAt === null)
+  }
+
+  // Retrieves only sessions whose ISO timestamps fall inside the indexed date interval.
+  async getSessionsBetween(startedAt: string, endedAt: string): Promise<WorkoutSession[]> {
+    return this.request('sessions', (store) => store.index('startedAt').getAll(IDBKeyRange.bound(startedAt, endedAt)))
+      .then((entries) => entries.filter((entry) => entry.deletedAt === null))
   }
 
   // Inserts or updates a single entity inside a read-write transaction.
@@ -213,6 +224,29 @@ export class IndexedDbWorkoutRepository implements WorkoutRepository {
     await transactionDone(transaction)
   }
 
+  // Replaces the single active draft in one short local transaction.
+  async saveActiveSessionDraft(record: ActiveSessionDraftRecord): Promise<void> {
+    const transaction = this.database.transaction('activeSessionDraft', 'readwrite')
+    transaction.objectStore('activeSessionDraft').put({ ...record, slot: 'active' })
+    await transactionDone(transaction)
+  }
+
+  // Reads the single active draft by its deterministic object-store key.
+  async getActiveSessionDraft(): Promise<ActiveSessionDraftRecord | undefined> {
+    return this.requestStore('activeSessionDraft', (store) => store.get('active'))
+  }
+
+  // Clears the active draft only when its stored identifier still matches the caller's draft.
+  async clearActiveSessionDraft(id: string): Promise<void> {
+    const transaction = this.database.transaction('activeSessionDraft', 'readwrite')
+    const store = transaction.objectStore('activeSessionDraft')
+    const request = store.get('active')
+    request.onsuccess = () => {
+      if ((request.result as ActiveSessionDraftRecord | undefined)?.id === id) store.delete('active')
+    }
+    await transactionDone(transaction)
+  }
+
   // Requests persistent browser storage to reduce eviction risk for local data.
   async requestPersistentStorage(): Promise<boolean> {
     if (!navigator.storage?.persist) return false
@@ -260,6 +294,20 @@ export class IndexedDbWorkoutRepository implements WorkoutRepository {
         if (requestCompleted) resolve(result)
         else reject(new Error('The local database transaction completed without a result.'))
       }
+      transaction.onabort = () => reject(transaction.error ?? new Error('The local database transaction failed.'))
+      transaction.onerror = () => reject(transaction.error ?? new Error('The local database transaction failed.'))
+    })
+  }
+
+  // Executes a readonly request against an auxiliary store outside the synchronized entity map.
+  private requestStore<R>(storeName: string, run: (store: IDBObjectStore) => IDBRequest<R>): Promise<R> {
+    return new Promise((resolve, reject) => {
+      const transaction = this.database.transaction(storeName, 'readonly')
+      const request = run(transaction.objectStore(storeName))
+      let result: R
+      request.onsuccess = () => { result = request.result }
+      request.onerror = () => reject(request.error ?? new Error('The local database request failed.'))
+      transaction.oncomplete = () => resolve(result)
       transaction.onabort = () => reject(transaction.error ?? new Error('The local database transaction failed.'))
       transaction.onerror = () => reject(transaction.error ?? new Error('The local database transaction failed.'))
     })

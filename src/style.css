@@ -451,18 +451,30 @@ h1 span { color: var(--accent); }
   font-weight: 700;
 }
 .bulk-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+/* Extends the set grid with a compact optional technique control while preserving standard set entry. */
 .set-table { display: grid; gap: 6px; }
 .set-header, .set-row {
   display: grid;
-  grid-template-columns: 36px minmax(0, 1fr) minmax(0, 1fr) 38px;
+  grid-template-columns: 30px minmax(0, 1fr) minmax(0, 1fr) 42px 34px;
   align-items: center;
   gap: 8px;
 }
 .set-header { color: var(--muted); font-size: 11px; font-weight: 650; padding: 0 2px; }
 .set-row input { min-height: 44px; text-align: center; }
+.drop-set-toggle { min-height: 30px; padding: 0 5px; border: 1px solid transparent; border-radius: 8px; background: transparent; color: var(--muted); font-size: 10px; font-weight: 700; cursor: pointer; }
+.drop-set-toggle.selected { border-color: color-mix(in srgb, var(--accent) 42%, var(--line)); background: color-mix(in srgb, var(--accent) 12%, transparent); color: var(--accent); }
 .set-number { color: var(--muted); font-size: 13px; font-weight: 700; text-align: center; }
 .empty-sets-hint { padding: 6px 0; }
 .add-set-button { width: 100%; }
+/* Keeps usage rankings and recent workout history readable in narrow mobile layouts. */
+.usage-columns { display: grid; gap: 14px; margin-top: 12px; }
+.usage-list { display: grid; gap: 6px; margin: 0; padding: 0; list-style: none; }
+.usage-list li { display: flex; justify-content: space-between; gap: 10px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 10px; color: var(--card-copy); font-size: 12px; }
+.usage-list li strong { flex: 0 0 auto; color: var(--accent); }
+.session-history { margin-top: 22px; }
+.session-history .recent-sessions-list { margin: 0; padding: 0; list-style: none; display: grid; gap: 8px; }
+.usage-analytics { margin-bottom: 12px; }
+@media (min-width: 600px) { .usage-columns { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 
 .routine-picker { display: grid; gap: 12px; }
 .picker-hint { margin-bottom: 2px; }

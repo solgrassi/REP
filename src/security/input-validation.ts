@@ -1,6 +1,15 @@
 // Normalizes user-entered text and enforces domain-level numeric limits.
 const CONTROL_CHARACTERS = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g
 
+// Parses a non-negative decimal string with either comma or point notation without accepting grouping syntax.
+export function parseLocalizedDecimal(value: string): number | null {
+  const normalized = value.trim()
+  if (!normalized) return null
+  if (!/^(?:\d+(?:[,.]\d*)?|[,.]\d+)$/.test(normalized)) return null
+  const parsed = Number(normalized.replace(',', '.'))
+  return Number.isFinite(parsed) ? parsed : null
+}
+
 // Strips control characters, trims surrounding whitespace, and enforces a maximum string length.
 export function normalizeText(value: string, maxLength: number): string {
   if (!Number.isInteger(maxLength) || maxLength < 1) {

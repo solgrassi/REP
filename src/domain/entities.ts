@@ -74,6 +74,8 @@ export interface SetEntry extends EntityMetadata {
   rir: number | null
   rpe: number | null
   notes: string | null
+  // Marks an intensity technique that is excluded from base strength and volume metrics.
+  isDropSet?: boolean
 }
 
 // Maps each persistent store name to its entity type.
@@ -93,7 +95,7 @@ export type StoreName = keyof EntityMap
 // Defines the versioned JSON backup structure covering the full repository.
 export interface BackupFile {
   format: 'rep-backup'
-  version: 3
+  version: 4
   exportedAt: string
   data: { [K in StoreName]: EntityMap[K][] }
 }

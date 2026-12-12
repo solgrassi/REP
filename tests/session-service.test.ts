@@ -9,6 +9,9 @@ import {
   createSessionDraftFromRoutine,
   removeSetFromExerciseDraft,
   saveWorkoutSession,
+  persistActiveSessionDraft,
+  restoreActiveSessionDraft,
+  clearActiveSessionDraft,
 } from '../src/services/session-service.ts'
 import { InMemoryWorkoutRepository } from './in-memory-repository.ts'
 
@@ -141,5 +144,37 @@ describe('session-service', () => {
     draft.exercises[0].restSeconds = 90
     draft.exercises[0].restIntervals = [0]
     await assert.rejects(() => saveWorkoutSession(repo, draft), /Cada descanso registrado/)
+  })
+
+  // Confirms a draft can be recovered and cleared through the repository without creating a completed session.
+  it('persists an active draft independently from completed workout history', async () => {
+    const repo = new InMemoryWorkoutRepository()
+    const routine = await saveRoutine(repo, { groupId: null, name: 'Borrador', orderNumber: 1, exercises: [{ name: 'Remo' }] })
+    const routineView = (await getRoutineView(repo, routine.id))!
+    const draft = await createSessionDraftFromRoutine(repo, routineView)
+    draft.exercises[0].sets[0] = { ...draft.exercises[0].sets[0], weight: 42.5, reps: 10, isDropSet: true }
+    await persistActiveSessionDraft(repo, draft)
+
+    const restored = await restoreActiveSessionDraft(repo)
+    assert.equal(restored?.draftId, draft.draftId)
+    assert.equal(restored?.exercises[0].sets[0].weight, 42.5)
+    assert.equal(restored?.exercises[0].sets[0].isDropSet, true)
+    assert.equal((await repo.getAll('sessions')).length, 0)
+
+    await clearActiveSessionDraft(repo, draft.draftId)
+    assert.equal(await restoreActiveSessionDraft(repo), null)
+  })
+
+  // Confirms drop-set markers persist while base training volume calculations ignore those sets.
+  it('persists drop sets as secondary set metadata', async () => {
+    const repo = new InMemoryWorkoutRepository()
+    const routine = await saveRoutine(repo, { groupId: null, name: 'Drop', orderNumber: 1, exercises: [{ name: 'Press' }] })
+    const routineView = (await getRoutineView(repo, routine.id))!
+    const draft = await createSessionDraftFromRoutine(repo, routineView)
+    draft.exercises[0].sets[0] = { ...draft.exercises[0].sets[0], weight: 50, reps: 8, isDropSet: true }
+    const session = await saveWorkoutSession(repo, draft)
+    const saved = await repo.getAll('sets')
+    assert.equal(saved[0].isDropSet, true)
+    assert.equal(session.routineId, routine.id)
   })
 })
